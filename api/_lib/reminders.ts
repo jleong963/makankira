@@ -11,7 +11,11 @@ import { reminderText } from './i18n.js';
 import { sendEmail, emailConfigured } from './email.js';
 import * as webpush from 'web-push';
 
-/** Sessions whose reminder is due and not yet sent, while still collecting. */
+/**
+ * Due and unsent reminders while still collecting, before the meal starts.
+ * If no usable meal time is set, allow up to 48 hours of scheduler delay; don't
+ * send old reminders for undated drafts when the scheduler comes back online.
+ */
 export async function findDueSessions(nowIso: string): Promise<Row[]> {
   return query(
     `SELECT ms.*, u.email AS owner_email, u.preferred_language AS owner_language
@@ -22,8 +26,13 @@ export async function findDueSessions(nowIso: string): Promise<Row[]> {
         AND ms.remind_at IS NOT NULL
         AND ms.remind_at <= ?
         AND ms.status IN ('draft', 'collecting_orders')
+        AND CASE
+          WHEN julianday(ms.meal_date_time) IS NOT NULL
+            THEN julianday(ms.meal_date_time) > julianday(?)
+          ELSE julianday(ms.remind_at) > julianday(?, '-2 days')
+        END
       ORDER BY ms.remind_at`,
-    [nowIso],
+    [nowIso, nowIso, nowIso],
   );
 }
 
