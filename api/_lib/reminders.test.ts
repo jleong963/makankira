@@ -41,6 +41,35 @@ test('findDueSessions returns only due, unsent, still-collecting sessions', asyn
   assert.ok(!ids.includes(String(finalized.id)), 'finalized excluded');
 });
 
+test('findDueSessions excludes started meals and old undated reminders', async () => {
+  const now = '2026-12-07T12:30:00Z';
+  const stale = '2026-09-17T09:39:00Z';
+  const scenarios = [
+    ['started meal', '2026-12-07T20:29:00+08:00', '2026-12-07T12:20:00Z', false],
+    ['starting now', '2026-12-07T20:30:00+08:00', '2026-12-07T12:20:00Z', false],
+    ['future meal', '2026-12-07T20:31:00+08:00', stale, true],
+    ['stale undated meal', null, stale, false],
+    ['recent undated meal', null, '2026-12-05T12:30:01Z', true],
+    ['expired undated meal', null, '2026-12-05T12:30:00Z', false],
+    ['invalid legacy meal date', 'not-a-date', stale, false],
+  ] as const;
+
+  const expected = new Map<string, { label: string; due: boolean }>();
+  for (const [label, mealDate, remindAt, due] of scenarios) {
+    const meal = await createMeal(org, { title: label, restaurantName: 'R' });
+    await execute(
+      "UPDATE meal_sessions SET remind_at = ?, meal_date_time = ?, status = 'collecting_orders' WHERE id = ?",
+      [remindAt, mealDate, String(meal.id)],
+    );
+    expected.set(String(meal.id), { label, due });
+  }
+
+  const found = new Set((await findDueSessions(now)).map((row) => String(row.id)));
+  for (const [id, { label, due }] of expected) {
+    assert.equal(found.has(id), due, label);
+  }
+});
+
 test('updateMeal does not resurrect an already-sent reminder on an unrelated edit', async () => {
   const m = await createMeal(org, { title: 'ReArm', restaurantName: 'R' });
   // Simulate a reminder that already fired: past remind_at + a sent marker.
