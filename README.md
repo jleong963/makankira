@@ -83,7 +83,7 @@ MakanKira turns that whole flow into a few guided screens — traceable, fair, a
 - Mark participants paid/pending with a payment-status audit trail.
 
 **🔔 Reminders & app-like experience**
-- Order-submission reminders by **email** (Gmail SMTP — no domain needed) and **Web Push** (VAPID), scheduled on a free **GitHub Actions** cron.
+- Order-submission reminders by **email** (Gmail SMTP — no domain needed) and **Web Push** (VAPID), scheduled by **Vercel Schedules** (15-minute cadence on Hobby, within team allowance).
 - Delivered as an installable **PWA** on Android/desktop and a responsive web app on iOS.
 
 > Money is stored and calculated in **integer cents** end-to-end to avoid rounding drift, and all sensitive operations run server-side.
@@ -107,7 +107,7 @@ Sign in → Create meal → Add / import menu → Collect orders → Review & fi
 | **File storage** | [Vercel Blob](https://vercel.com/storage/blob) (DuitNow QR & menu images) |
 | **Email / Push** | Gmail SMTP via `nodemailer` (order-reminder email, no domain needed) · Web Push (VAPID) |
 | **Excel** | `exceljs` for import/export (runs in the API layer) |
-| **Hosting / CI** | One Vercel project (UI + `/api` on the same origin); GitHub Actions for deploy and the reminder cron |
+| **Hosting / CI** | One Vercel project (UI + `/api` on the same origin); GitHub Actions for deploy; Vercel Schedules for reminder runs |
 
 The UI and API ship as **one app on one domain**. The browser bundle holds only public values (API base URL, OAuth client ID, locale); every secret lives only in the `/api` runtime, which is the only layer that talks to the database.
 
@@ -126,7 +126,7 @@ makankira/
 │   └── secrets.local.example # template for your git-ignored config/secrets.local
 ├── scripts/                 # load-config.mjs, migrate.ts, sync-vercel-env.mjs
 ├── migrations/              # *.sql schema migrations (applied by scripts/migrate.ts)
-├── .github/workflows/       # deploy.yml (build+deploy) and reminders.yml (cron)
+├── .github/workflows/       # deploy.yml (build+deploy)
 ├── web/                     # Flutter web shell (index.html, manifest, service worker)
 ├── pubspec.yaml             # Flutter project + dependencies
 ├── package.json             # API dependencies + tooling scripts
@@ -297,7 +297,7 @@ Env vars are read only when a feature needs them, so the app runs with just the 
 MakanKira deploys as a single Vercel project via **GitHub Actions**:
 
 - `.github/workflows/deploy.yml` builds the Flutter web app and deploys it with `/api` to Vercel. All secrets come from **GitHub repository secrets** (and are synced to the Vercel project environment).
-- `.github/workflows/reminders.yml` runs on a free schedule and calls `POST /api/cron/reminders` (protected by `CRON_SECRET`) to send due order reminders — no paid cron plan needed.
+- `vercel.json` declares the native `order-reminders` Vercel Schedule, calling `POST /api/cron/reminders` every 15 minutes with the deployed `CRON_SECRET`. GitHub no longer schedules reminders. On Hobby, dispatch may occur up to 15 minutes after the scheduled time; total reminder delay can approach 30 minutes. The free 5,000-run team allowance per billing period is shared with other schedules. Keep a single scheduler active to avoid overlapping reminder sends. See [Vercel Schedules limits](https://vercel.com/docs/schedules/limits).
 
 For the full list of secrets and how to obtain each one, see `config/secrets.local.example` and the `config/app-config.*.yaml` profiles.
 
