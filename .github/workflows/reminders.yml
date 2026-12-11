@@ -6,7 +6,7 @@ name: Order reminders
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # every ~15 min (GitHub may delay under load)
+    - cron: "7,22,37,52 * * * *"   # every 15 min, away from the top of the hour
   workflow_dispatch: {}        # allow manual trigger
 
 jobs:
