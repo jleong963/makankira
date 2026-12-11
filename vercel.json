@@ -6,6 +6,13 @@
       "maxDuration": 30
     }
   },
+  "schedules": {
+    "order-reminders": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/reminders",
+      "requestMethod": "POST"
+    }
+  },
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api?__path=$1" },
     { "source": "/(.*)", "destination": "/index.html" }

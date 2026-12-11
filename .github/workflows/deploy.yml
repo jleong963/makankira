@@ -82,5 +82,20 @@ jobs:
       - name: Vercel build (api functions + static web)
         run: vercel build ${{ github.ref == 'refs/heads/master' && '--prod' || '' }} --token "$VERCEL_TOKEN"
 
+      - name: Verify reminders schedule in prebuilt output
+        run: |
+          node - <<'NODE'
+          const { schedules } = require('./.vercel/output/config.json');
+          const s = schedules?.['order-reminders'];
+          if (s?.schedule !== '*/15 * * * *' || s?.path !== '/api/cron/reminders' || (s?.requestMethod ?? 'POST') !== 'POST') {
+            throw new Error('Expected order-reminders schedule missing from build output');
+          }
+          console.log('Verified order-reminders schedule in prebuilt output.');
+          NODE
+
       - name: Deploy to Vercel (prebuilt)
         run: vercel deploy --prebuilt ${{ github.ref == 'refs/heads/master' && '--prod' || '' }} --token "$VERCEL_TOKEN"
+
+      - name: Verify production schedule registration
+        if: github.ref == 'refs/heads/master'
+        run: vercel schedules list --token "$VERCEL_TOKEN"
