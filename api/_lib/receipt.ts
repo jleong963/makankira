@@ -64,7 +64,7 @@ export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
     const rate=line.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*%\s*$/);
     if(rate){const key=norm(rate[1]!);const pct=Number(rate[2]);if(pct>=0&&pct<=100){if(/^(sst|gst|vat|tax|service tax|sales tax|cukai)\b/.test(key))taxRates.push(pct);else if(/^(service charge|service chg|svc charge|sc|caj perkhidmatan)\b/.test(key))serviceRates.push(pct);}continue;}
     const amounts=[...line.matchAll(money)]; const end=amounts.at(-1); if (!end || !/^[\s*]*$/.test(line.slice(end.index!+end[0].length))) continue;
-    const value=cents(end[1]!); let name=line.slice(0,end.index).trim().replace(/[:=\s]+$/,''); const key=norm(name);
+    const value=cents(end[1]!); if(!Number.isSafeInteger(value)||Math.abs(value)>100_000_000){draft.warnings.push('Receipt amount is out of range. Check the original.');continue;} let name=line.slice(0,end.index).trim().replace(/[:=\s]+$/,''); const key=norm(name);
     if (!key || /^(cash|change|credit card|debit card|card|visa|mastercard|payment|paid|tender|balance|amount paid|tunai|baki)\b/.test(key)) continue;
     if (/^(?:sub\s*total|nett? before tax|jumlah kecil)\b/.test(key)||/^(小计|小計)/.test(key)) { draft.subtotalCents=value; continue; }
     if (/^(?:total tax|total sst|total gst|tax total|jumlah cukai)\b/.test(key)) { taxTotal=Math.abs(value); continue; }

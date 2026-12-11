@@ -34,6 +34,7 @@
     "@types/web-push": "^3.6.4",
     "@vercel/node": "^5.8.22",
     "dotenv": "^17.4.2",
+    "playwright-core": "1.66.0",
     "tesseract.js": "7.0.0",
     "tsx": "^4.22.4",
     "typescript": "^5.9.0",
