@@ -1,0 +1,32 @@
+name: Receipt feature checks
+on:
+  push:
+    branches: [receipt-scan]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --import tsx --test api/_lib/*.test.ts
+      - run: npm run prepare:ocr
+      - run: flutter pub get
+      - run: flutter test test/receipt_import_test.dart
+      - run: flutter build web --release
+      - name: Verify self-hosted receipt OCR files
+        run: |
+          test -s build/web/receipt_scan.js
+          test -s build/web/receipt-ocr/tesseract.min.js
+          test -s build/web/receipt-ocr/worker.min.js
+          test -s build/web/receipt-ocr/lang/eng.traineddata.gz
+          test -s build/web/receipt-ocr/lang/msa.traineddata.gz
+          test -s build/web/receipt-ocr/lang/chi_sim.traineddata.gz

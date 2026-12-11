@@ -82,6 +82,11 @@ MakanKira turns that whole flow into a few guided screens — traceable, fair, a
 - Export **payment calculation to Excel** and **payment requests to CSV**.
 - Mark participants paid/pending with a payment-status audit trail.
 
+**🧾 Receipt scan (organizer)**
+- On the Bill screen, take or upload a receipt photo, or paste/edit receipt text. The browser uses locally served, pinned Tesseract OCR; no image is sent to an OCR or AI service. The app API receives the extracted text for deterministic parsing and matching, not the original image.
+- Supports full/short names in either direction, common abbreviations, spelling errors, quantities and printed tax/service/discount/rounding amounts. Percentage-only charges are inferred only when the printed total uniquely reconciles. Different unit prices for the same item or unmatched quantities require correction. The organizer reviews every match and charge before the import saves prices and runs the existing bill split. Finalize the orders first; payment-requested/closed or already paid/manual-override records cannot be replaced by this import.
+- For a local web build, run `npm ci` and `npm run prepare:ocr` before `flutter build web` (the deploy workflow and `npm run build:web` already do this).
+
 **🔔 Reminders & app-like experience**
 - Order-submission reminders by **email** (Gmail SMTP — no domain needed) and **Web Push** (VAPID), scheduled by **Vercel Schedules** (15-minute cadence on Hobby, within team allowance).
 - Delivered as an installable **PWA** on Android/desktop and a responsive web app on iOS.

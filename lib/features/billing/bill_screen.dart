@@ -6,6 +6,8 @@ import '../../l10n/app_localizations.dart';
 import '../../shared/browser.dart';
 import '../../shared/formatters.dart';
 import 'bill_controller.dart';
+import 'receipt_import_screen.dart';
+import '../menu/menu_controller.dart';
 import '../../shared/language_menu.dart';
 
 /// Screens 7-8 — bill entry (tax/service/discount/company claim/final bill +
@@ -86,6 +88,19 @@ class _BillFormState extends ConsumerState<_BillForm> {
     super.dispose();
   }
 
+  Future<void> _scanReceipt() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => ReceiptImportScreen(mealId: widget.mealId)),
+    );
+    if (!mounted || result == null) return;
+    _tax.text = centsToInput((result['taxCents'] as num).toInt());
+    _service.text = centsToInput((result['serviceCents'] as num).toInt());
+    _discount.text = centsToInput((result['discountCents'] as num).toInt());
+    _finalBill.text = centsToInput((result['totalCents'] as num).toInt());
+    ref.invalidate(menuListProvider(widget.mealId));
+    await _calculate();
+  }
+
   Future<void> _calculate() async {
     setState(() => _busy = true);
     final body = <String, dynamic>{
@@ -122,6 +137,12 @@ class _BillFormState extends ConsumerState<_BillForm> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _scanReceipt,
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: Text(receiptText(context, 'Scan receipt', 'Imbas resit', '扫描收据')),
+            ),
+            const SizedBox(height: 12),
             SegmentedButton<String>(
               segments: [
                 ButtonSegment(value: 'item_based', label: Text(l.modeItemBased)),

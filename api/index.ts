@@ -69,6 +69,7 @@ import {
   requireMember,
 } from './_lib/membership.js';
 import { getBill, upsertBill } from './_lib/bill.js';
+import { orderedItems, parseReceipt, applyReceipt } from './_lib/receipt.js';
 import { runCalculation } from './_lib/calculate.js';
 import { listResults, getMyResult, overrideResult, markPaid, markPending, listEvents } from './_lib/payments.js';
 import { buildRequests, buildRequest } from './_lib/paymentRequests.js';
@@ -351,6 +352,16 @@ const routes: Route[] = [
   }),
 
   // bill + calculate
+  route('POST', 'meals/:mealId/receipt/preview', async (req, res, p) => {
+    await requireOwnedMeal(req, p.mealId!);
+    const text = bodyObject(req).text;
+    if (typeof text !== 'string' || text.length > 30000) throw new HttpError(400, 'receipt_invalid', 'Receipt text is required and must be under 30,000 characters');
+    sendJson(res, 200, parseReceipt(text, await orderedItems(p.mealId!)));
+  }),
+  route('POST', 'meals/:mealId/receipt/apply', async (req, res, p) => {
+    await requireOwnedMeal(req, p.mealId!);
+    sendJson(res, 200, await applyReceipt(p.mealId!, bodyObject(req)));
+  }),
   route('GET', 'meals/:mealId/bill', async (req, res, p) => {
     await requireOwnedMeal(req, p.mealId!);
     const bill = await getBill(p.mealId!);

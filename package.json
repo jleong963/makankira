@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test \"api/_lib/**/*.test.ts\"",
     "dev": "vercel dev",
-    "build:web": "flutter build web --release --dart-define-from-file=config/frontend.local.json"
+    "build:web": "npm run prepare:ocr && flutter build web --release --dart-define-from-file=config/frontend.local.json",
+    "prepare:ocr": "node scripts/prepare-ocr.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.17.4",
@@ -25,11 +26,15 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/msa": "1.0.0",
     "@types/node": "^26.0.1",
     "@types/nodemailer": "^8.0.1",
     "@types/web-push": "^3.6.4",
     "@vercel/node": "^5.8.22",
     "dotenv": "^17.4.2",
+    "tesseract.js": "7.0.0",
     "tsx": "^4.22.4",
     "typescript": "^5.9.0",
     "yaml": "^2.9.0"
