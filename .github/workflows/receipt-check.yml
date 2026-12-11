@@ -30,3 +30,7 @@ jobs:
           test -s build/web/receipt-ocr/lang/eng.traineddata.gz
           test -s build/web/receipt-ocr/lang/msa.traineddata.gz
           test -s build/web/receipt-ocr/lang/chi_sim.traineddata.gz
+      - name: Test real browser OCR with synthetic receipt
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          node scripts/receipt-ocr-smoke.mjs

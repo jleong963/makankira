@@ -24,9 +24,9 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides:[apiClientProvider.overrideWithValue(api)],child:const MaterialApp(home:ReceiptImportScreen(mealId:'test'))));
     await tester.enterText(find.byType(TextField).first,'2 CHIKEN TERYAKI 30.00\nTotal 34.80');
     await tester.tap(find.text('Match receipt items'));await tester.pumpAndSettle();
-    final check=find.byType(CheckboxListTile);await tester.scrollUntilVisible(check, 220);await tester.pumpAndSettle();
+    final check=find.byType(CheckboxListTile);await tester.scrollUntilVisible(check, 220, scrollable:find.byType(Scrollable).first);await tester.pumpAndSettle();
     final button=find.widgetWithText(FilledButton,'Apply receipt & calculate');
-    await tester.scrollUntilVisible(button,100);expect(tester.widget<FilledButton>(button).onPressed,isNull);
+    await tester.scrollUntilVisible(button,100,scrollable:find.byType(Scrollable).first);expect(tester.widget<FilledButton>(button).onPressed,isNull);
     await tester.tap(check);await tester.pumpAndSettle();expect(tester.widget<FilledButton>(button).onPressed,isNotNull);
     await tester.tap(button);await tester.pumpAndSettle();expect(applied?['totalCents'],3480);expect((applied?['lines'] as List).first['itemId'],'chicken');
   });
