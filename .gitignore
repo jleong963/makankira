@@ -30,3 +30,6 @@ app.*.map.json
 *.iml
 .DS_Store
 Thumbs.db
+
+# Generated, pinned receipt OCR browser assets
+web/receipt-ocr/

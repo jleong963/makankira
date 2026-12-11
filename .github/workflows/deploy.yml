@@ -67,6 +67,7 @@ jobs:
 
       - name: Build Flutter web (public config only)
         run: |
+          npm run prepare:ocr
           flutter pub get
           flutter build web --release --dart-define-from-file=config/frontend.${APP_PROFILE}.json
 
