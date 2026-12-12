@@ -2,23 +2,54 @@ name: Deploy to Vercel
 
 # Builds the Flutter web UI + TypeScript /api and deploys to Vercel.
 # - push to master  -> production
-# - pull request     -> staging / preview
-# All values come from GitHub repository secrets (README Section 15).
+# - pull request     -> checks only (no secrets, migrations, or preview deploy)
+# Production app values come from GitHub repository secrets (README Section 15).
 
 on:
   push:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
+  checks:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --import tsx --test api/_lib/*.test.ts
+      - run: npm run prepare:ocr
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build web --release
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     env:
-      APP_PROFILE: ${{ github.ref == 'refs/heads/master' && 'production' || 'staging' }}
+      APP_PROFILE: production
       # --- public (frontend build) values ---
       GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
       VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
@@ -33,16 +64,16 @@ jobs:
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      # --- Vercel deploy credentials (GitHub-only) ---
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_ORG_ID: team_0FnRpQeX2a7b2XmuuipEpY6L
+      VERCEL_PROJECT_ID: prj_F7LYl660kPQZR4mV7xzi76W3PjKG
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - uses: subosito/flutter-action@v2
         with:
@@ -72,16 +103,21 @@ jobs:
           flutter build web --release --dart-define-from-file=config/frontend.${APP_PROFILE}.json
 
       - name: Install Vercel CLI
-        run: npm i -g vercel
+        run: npm i -g vercel@69.1.0
+
+      - name: Authenticate Vercel CLI with GitHub OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ env.VERCEL_ORG_ID }}
 
       - name: Pull Vercel project settings
-        run: vercel pull --yes --environment=${{ github.ref == 'refs/heads/master' && 'production' || 'preview' }} --token "$VERCEL_TOKEN"
+        run: vercel pull --yes --environment=production
 
       - name: Sync runtime secrets to Vercel
         run: node scripts/sync-vercel-env.mjs
 
       - name: Vercel build (api functions + static web)
-        run: vercel build ${{ github.ref == 'refs/heads/master' && '--prod' || '' }} --token "$VERCEL_TOKEN"
+        run: vercel build --prod
 
       - name: Verify reminders schedule in prebuilt output
         run: |
@@ -95,8 +131,21 @@ jobs:
           NODE
 
       - name: Deploy to Vercel (prebuilt)
-        run: vercel deploy --prebuilt ${{ github.ref == 'refs/heads/master' && '--prod' || '' }} --token "$VERCEL_TOKEN"
+        run: vercel deploy --prebuilt --prod
 
       - name: Verify production schedule registration
-        if: github.ref == 'refs/heads/master'
-        run: vercel schedules list --token "$VERCEL_TOKEN"
+        run: |
+          set -eo pipefail
+          vercel schedules list --environment production --format json > "$RUNNER_TEMP/vercel-schedules.json" || {
+            echo "::error::Production deploy succeeded, but the OIDC credential could not list schedules. Check the approved token policy and the schedule in Vercel; do not assume reminders are registered."
+            exit 1
+          }
+          node - "$RUNNER_TEMP/vercel-schedules.json" <<'NODE'
+          const { data } = require(process.argv[2]);
+          const s = data?.find(({ name }) => name === 'order-reminders');
+          if (s?.state !== 'active' || s.expression?.cron !== '*/15 * * * *' ||
+              s.target?.path !== '/api/cron/reminders' || s.target?.requestMethod !== 'POST') {
+            throw new Error('Expected an active 15-minute POST order-reminders schedule in production');
+          }
+          console.log('Verified active production order-reminders schedule.');
+          NODE
