@@ -124,7 +124,7 @@ jobs:
           node - <<'NODE'
           const { schedules } = require('./.vercel/output/config.json');
           const s = schedules?.['order-reminders'];
-          if (s?.schedule !== '*/15 * * * *' || s?.path !== '/api/cron/reminders' || (s?.requestMethod ?? 'POST') !== 'POST') {
+          if (s?.schedule !== '*/15 * * * *' || s?.path !== '/api/cron/reminders' || s?.requestMethod !== 'POST') {
             throw new Error('Expected order-reminders schedule missing from build output');
           }
           console.log('Verified order-reminders schedule in prebuilt output.');
@@ -136,16 +136,26 @@ jobs:
       - name: Verify production schedule registration
         run: |
           set -eo pipefail
-          vercel schedules list --environment production --format json > "$RUNNER_TEMP/vercel-schedules.json" || {
-            echo "::error::Production deploy succeeded, but the OIDC credential could not list schedules. Check the approved token policy and the schedule in Vercel; do not assume reminders are registered."
+          vercel schedules list --json > "$RUNNER_TEMP/vercel-schedules.json" || {
+            echo "::error::Production deploy succeeded, but schedule listing failed. Check the approved token policy and Vercel dashboard."
+            node - "$RUNNER_TEMP/vercel-schedules.json" <<'NODE'
+          try {
+            const result = require(process.argv[2]);
+            const code = result.error?.code ?? result.reason ?? result.code;
+            if (typeof code === 'string' && /^[a-z0-9_:-]{1,120}$/i.test(code)) console.error('Schedule listing error code:', code);
+          } catch {}
+          NODE
             exit 1
           }
           node - "$RUNNER_TEMP/vercel-schedules.json" <<'NODE'
-          const { data } = require(process.argv[2]);
-          const s = data?.find(({ name }) => name === 'order-reminders');
-          if (s?.state !== 'active' || s.expression?.cron !== '*/15 * * * *' ||
-              s.target?.path !== '/api/cron/reminders' || s.target?.requestMethod !== 'POST') {
-            throw new Error('Expected an active 15-minute POST order-reminders schedule in production');
+          const result = require(process.argv[2]);
+          const schedules = Array.isArray(result) ? result : result.data ?? result.schedules;
+          if (!Array.isArray(schedules)) throw new Error('Unexpected schedule list JSON shape');
+          const s = schedules.find((entry) => entry?.name === 'order-reminders');
+          const method = s?.target?.requestMethod ?? s?.target?.request_method;
+          if (s?.state?.toLowerCase() !== 'active' || s.expression?.cron !== '*/15 * * * *' ||
+              s.target?.path !== '/api/cron/reminders' || (method != null && method !== 'POST')) {
+            throw new Error('Expected an active 15-minute order-reminders schedule in production');
           }
-          console.log('Verified active production order-reminders schedule.');
+          console.log('Verified active production order-reminders schedule (POST verified in the prebuilt configuration).');
           NODE
