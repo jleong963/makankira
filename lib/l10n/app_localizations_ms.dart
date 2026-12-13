@@ -585,11 +585,11 @@ class AppLocalizationsMs extends AppLocalizations {
 
   @override
   String get emailReminderNote =>
-      'Peringatan pesanan juga dihantar ke e-mel log masuk anda pada semua peranti.';
+      'Peringatan pesanan boleh dihantar ke e-mel log masuk anda apabila penghantaran e-mel dikonfigurasi.';
 
   @override
   String get webPushNote =>
-      'Web Push berfungsi pada pelayar Android dan desktop (bukan iOS).';
+      'Web Push berfungsi pada pelayar Android dan desktop yang disokong. Pada iPhone atau iPad (iOS/iPadOS 16.4 ke atas), buka MakanKira dalam Safari, ketik Kongsi > Tambah ke Skrin Utama, kemudian buka dari Skrin Utama untuk mendayakan pemberitahuan.';
 
   @override
   String get exportExcel => 'Eksport Excel';

@@ -1,6 +1,6 @@
 /**
  * push.ts — Web Push subscriptions per device (README Screen 2C). Used by the
- * reminder cron. Android/desktop only; iOS uses email reminders.
+ * reminder cron. Supports compatible browsers and iOS Home Screen web apps.
  */
 
 import type { Row } from '@libsql/client';

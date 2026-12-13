@@ -586,11 +586,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get emailReminderNote =>
-      'Order reminders are also sent to your sign-in email on all devices.';
+      'Email reminders can be sent to your sign-in email when email delivery is configured.';
 
   @override
   String get webPushNote =>
-      'Web Push works on Android and desktop browsers (not iOS).';
+      'Web Push works in supported Android and desktop browsers. On iPhone or iPad (iOS/iPadOS 16.4+), open MakanKira in Safari, tap Share > Add to Home Screen, then open it from the Home Screen to enable notifications.';
 
   @override
   String get exportExcel => 'Export Excel';

@@ -89,7 +89,7 @@ MakanKira turns that whole flow into a few guided screens — traceable, fair, a
 
 **🔔 Reminders & app-like experience**
 - Order-submission reminders by **email** (Gmail SMTP — no domain needed) and **Web Push** (VAPID), scheduled by **Vercel Schedules** (15-minute cadence on Hobby, within team allowance).
-- Delivered as an installable **PWA** on Android/desktop and a responsive web app on iOS.
+- Delivered as an installable **PWA** on Android/desktop and iOS. For iOS/iPadOS 16.4+, open MakanKira in Safari, use Share → Add to Home Screen, open the installed web app, and enable notifications from Settings. Push is unavailable in ordinary iOS browser tabs. Email reminders require configured email delivery.
 
 > Money is stored and calculated in **integer cents** end-to-end to avoid rounding drift, and all sensitive operations run server-side.
 

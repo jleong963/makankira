@@ -571,10 +571,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webPushFailed => '无法在此启用通知。';
 
   @override
-  String get emailReminderNote => '点餐提醒也会发送到您登录的电子邮件（所有设备）。';
+  String get emailReminderNote => '配置邮件发送服务后，点餐提醒可发送至您的登录邮箱。';
 
   @override
-  String get webPushNote => 'Web Push 适用于安卓和桌面浏览器（不支持 iOS）。';
+  String get webPushNote =>
+      'Web Push 适用于支持的安卓和桌面浏览器。iPhone 或 iPad（iOS/iPadOS 16.4 及以上）请在 Safari 打开 MakanKira，点击分享 > 添加到主屏幕，再从主屏幕打开并启用通知。';
 
   @override
   String get exportExcel => '导出 Excel';
