@@ -1,4 +1,10 @@
-// Web Push service worker for MakanKira order reminders (Android/desktop).
+// Web Push service worker for MakanKira order reminders (Android, desktop and iOS Home Screen apps).
+// Activate when replacing the old Flutter offline worker; keep the same scope
+// so existing subscriptions are preserved.
+self.addEventListener('install', function (event) {
+  event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener('push', function (event) {
   let data = {};
   try {

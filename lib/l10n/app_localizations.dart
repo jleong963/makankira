@@ -1219,13 +1219,13 @@ abstract class AppLocalizations {
   /// No description provided for @emailReminderNote.
   ///
   /// In en, this message translates to:
-  /// **'Order reminders are also sent to your sign-in email on all devices.'**
+  /// **'Email reminders can be sent to your sign-in email when email delivery is configured.'**
   String get emailReminderNote;
 
   /// No description provided for @webPushNote.
   ///
   /// In en, this message translates to:
-  /// **'Web Push works on Android and desktop browsers (not iOS).'**
+  /// **'Web Push works in supported Android and desktop browsers. On iPhone or iPad (iOS/iPadOS 16.4+), open MakanKira in Safari, tap Share > Add to Home Screen, then open it from the Home Screen to enable notifications.'**
   String get webPushNote;
 
   /// No description provided for @exportExcel.
