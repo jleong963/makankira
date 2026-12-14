@@ -45,3 +45,39 @@ test('single-price cards use title, not the smaller description',()=>{
   ]));
   assert.equal(r.cards,2);assert.match(r.text,/Grilled Fish RM 23\.90/);assert.match(r.text,/Roast Duck RM 24\.90/);
 });
+test('merges sparse titles with AUTO price row without browser chrome or descriptions',()=>{
+  const sparse=blocks([
+    line('Browser tab',5,10,14),line('Search',70,50,14),
+    line('Crispy Tofu',30,350,24),line('Baked Fish',390,350,24),line('Curry Bowl',750,350,24),
+    line('With garlic sauce',30,380,15),line('With lemon dressing',390,380,15),line('With rice',750,380,15),
+    line('RM 8.50',30,425,17),line('RM 19.90',390,425,17),line('RM 12.00',750,425,17),
+  ]);
+  const merged=line('RM 8.50 RMS.9 RM12.00',30,425,17);
+  merged.words[2].bbox.x0=390;merged.words[2].bbox.x1=450;
+  merged.words[3].bbox.x0=750;merged.words[3].bbox.x1=825;
+  const r=layout.findAlignedCards(sparse,blocks([merged]));
+  assert.deepEqual(r.map(x=>x.name),['Crispy Tofu','Baked Fish','Curry Bowl']);
+  assert.equal(r[0].price,'8.50');
+  assert.equal(r[0].agreement,true);
+  assert.equal(r[1].price,null); // ambiguous marker locates a crop only
+  assert.equal(r[2].price,'12.00');
+  assert.ok(r.every((x,i)=>i===r.length-1||x.x1<r[i+1].x0));
+});
+test('does not infer card structure for normal inline two-column prices',()=>{
+  const rows=blocks([line('Fish RM 8.50',30,100,20),line('Rice RM 3.00',400,100,20)]);
+  assert.deepEqual(layout.findAlignedCards(rows,rows),[]);
+});
+test('small coherent tilt can be estimated, ordinary level text cannot',()=>{
+  const tilted=line('Soup with sweet corn and mushrooms',20,100,24);
+  for(const w of tilted.words){
+    const dy=(w.bbox.x0-20)*.04;
+    w.bbox.y0+=dy;w.bbox.y1+=dy;
+  }
+  assert.ok(Math.abs(layout.estimateSkew(blocks([tilted]))-.04)<.008);
+  assert.equal(layout.estimateSkew(blocks([line('Soup with sweet corn and mushrooms',20,100,24)])),0);
+});
+test('detached OCR price is not assigned to the preceding unrelated item',()=>{
+  const r=layout.positionedText(blocks([line('Rice',20,100,20),line('RM 8.90',400,140,20),line('Tea',20,200,20)]));
+  assert.doesNotMatch(r,/8\.90/);
+  assert.match(r,/Rice/);assert.match(r,/Tea/);
+});

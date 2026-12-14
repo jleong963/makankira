@@ -15,7 +15,7 @@ const aliases: Record<string,string> = {
   veg:'vegetable', vege:'vegetable', vegs:'vegetable', veggies:'vegetable',
   frd:'fried', fryd:'fried', prwn:'prawn', prwns:'prawn',
 };
-const norm = (v: string) => v.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').map(t=>Object.hasOwn(aliases,t)?aliases[t]!:t).join(' ');
+const norm = (v: string) => v.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, '$1').trim().split(' ').map(t=>Object.hasOwn(aliases,t)?aliases[t]!:t).join(' ');
 export function editDistance(a: string, b: string): number {
   const x = [...a], y = [...b]; let prev = Array.from({ length: y.length + 1 }, (_, i) => i);
   for (let i = 1; i <= x.length; i++) { const row = [i]; for (let j = 1; j <= y.length; j++) row[j] = Math.min(row[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1)); prev = row; }
@@ -66,7 +66,7 @@ function finalAmount(line: string): { index: number; value: number } | null {
   const rawStart = value.index!;
   const before = line.slice(0, rawStart);
   const after = line.slice(rawStart + value[0].length);
-  if (!/^\s*(?:RM|MYR)?\s*(?:[A-Z*]|\))?\s*$/i.test(after)) return null;
+  if (!/^\s*(?:RM|MYR)?\s*(?:[A-Z*'’‘"]|\))?\s*$/i.test(after)) return null;
   const parenthetical = /\(\s*$/.test(before) && /\)\s*$/.test(after);
   const index = parenthetical ? before.lastIndexOf('(') : rawStart;
   return { index, value: amountValue(value[1]!) * (parenthetical && amountValue(value[1]!) > 0 ? -1 : 1) };
@@ -125,7 +125,7 @@ const totalRank = (key:string) => /^(?:total (?:due|payable)|amount (?:due|payab
   /^(?:grand total|nett? total|jumlah keseluruhan)/.test(key) ? 2 : 1;
 const summaryLabel = (key:string) => subtotalLabel(key) || grandTotalLabel(key) ||
   /^(total tax|total sst|total gst|tax total|jumlah cukai|total service charge|discount|promo|rebate|diskaun|rounding|round off|pembundaran)\b/.test(key) ||
-  rateType(key) != null || /^(税|稅|服务费|服務費|折扣|舍入)/.test(key);
+  rateType(key) != null || /^(税|稅|服务费|服務費|折扣|舍入|四舍五入|四捨五入)/.test(key);
 export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
   const draft: ReceiptDraft = { lines:[], items, warnings:[], taxCents:0, serviceCents:0, discountCents:0, roundingCents:0, totalCents:null, subtotalCents:null };
   let taxTotal: number | null = null; let serviceTotal: number | null = null; let taxInclusive = false;
@@ -135,7 +135,8 @@ export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
   let blankLines=0;
   const columns: Columns = { trailingQty:false, leadingUnit:false };
   for (const source of text.normalize('NFKC').split(/\r?\n/)) {
-    const line=source.trim();
+    // Boxed receipts and photo edges can be detected as vertical rules.
+    const line=source.trim().replace(/^[|│¦©•]+\s*|\s*[|│¦]+$/g,'').trim();
     // Tesseract may insert a paragraph break inside a wrapped dish name.
     // Retain one blank only; the unique-match/arithmetic checks still apply.
     if (!line) { if(++blankLines>1)pending.length=0; continue; }
@@ -176,7 +177,7 @@ export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
     if (/^(?:total service charge)\b/.test(key)) { serviceTotal=Math.abs(value); continue; }
     if (/^(?:service charge|service chg|service fee|svc charge|svc chg|s charge|sc|caj perkhidmatan)\b/.test(key)||/^(服务费|服務費)/.test(key)) { draft.serviceCents+=Math.abs(value); continue; }
     if (/^(?:discount|promo|rebate|diskaun)\b/.test(key)||/^折扣/.test(key)) { draft.discountCents+=Math.abs(value); continue; }
-    if (/^(?:rounding|round off|rounding adjustment|pembundaran)\b/.test(key)||/^舍入/.test(key)) { draft.roundingCents+=value; continue; }
+    if (/^(?:rounding|round off|rounding adjustment|pembundaran)\b/.test(key)||/^(舍入|四舍五入|四捨五入)/.test(key)) { draft.roundingCents+=value; continue; }
     if(grandTotalLabel(key)){
       const rank=totalRank(key);
       const values=printedTotals.get(rank)??new Set<number>(); values.add(value); printedTotals.set(rank,values);

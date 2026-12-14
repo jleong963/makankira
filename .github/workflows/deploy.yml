@@ -39,6 +39,14 @@ jobs:
       - run: node --import tsx --test api/_lib/*.test.ts
       - run: node --test test/web_push_browser.test.mjs test/menu_layout.test.mjs
       - run: npm run prepare:ocr
+      - name: Install font for bilingual image fixtures
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - name: Test browser-local OCR across image sources
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          OCR_TEST_ROOT=web node scripts/menu-layout-browser.mjs
+          OCR_TEST_ROOT=web node --import tsx scripts/receipt-image-browser.mjs
+          OCR_TEST_ROOT=web node --import tsx scripts/receipt-layout-browser.mjs
       - run: flutter pub get
       - run: flutter test
       - run: flutter build web --release

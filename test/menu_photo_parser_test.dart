@@ -49,21 +49,32 @@ void main() {
     ]);
     expect(items.map((x) => x.priceCents), [400, 500, 600, null, null, null]);
   });
-  test(
-    'standalone price and independent columns, no detached-column guess',
-    () {
-      final items = parseMenuPhotoText(
-        'CAFE MENU\nLemon Tea\nRM 5.50\nSoup RM 8.00    Cake RM 9.00\nRice 2.00\nFried Rice\nChar Kway Teow\n10.00\n12.00',
-      );
-      expect(items.map((x) => x.name), [
-        'Lemon Tea',
-        'Soup',
-        'Cake',
-        'Rice',
-        'Fried Rice',
-        'Char Kway Teow',
-      ]);
-      expect(items.map((x) => x.priceCents), [550, 800, 900, 200, null, null]);
-    },
-  );
+  test('standalone price and independent columns, no detached-column guess', () {
+    final items = parseMenuPhotoText(
+      'CAFE MENU\nLemon Tea\nRM 5.50\nSoup RM 8.00    Cake RM 9.00\nRice 2.00\nFried Rice\nChar Kway Teow\n10.00\n12.00',
+    );
+    expect(items.map((x) => x.name), [
+      'Lemon Tea',
+      'Soup',
+      'Cake',
+      'Rice',
+      'Fried Rice',
+      'Char Kway Teow',
+    ]);
+    expect(items.map((x) => x.priceCents), [550, 800, 900, 200, null, null]);
+  });
+  test('Han OCR spaces are removed without gluing English words', () {
+    final items = parseMenuPhotoText(
+      '鸡 饭 Chicken Rice RM 12.50\n柠 檬 茶 Lemon Tea RM 4.50',
+    );
+    expect(items.map((x) => x.name), ['鸡饭 Chicken Rice', '柠檬茶 Lemon Tea']);
+    expect(items.map((x) => x.priceCents), [1250, 450]);
+  });
+  test('one-decimal and explicit whole prices split independent columns', () {
+    final items = parseMenuPhotoText(
+      'Soup RM 7.9    Cake RM 12    Tea MYR 3.5',
+    );
+    expect(items.map((x) => x.name), ['Soup', 'Cake', 'Tea']);
+    expect(items.map((x) => x.priceCents), [790, 1200, 350]);
+  });
 }
