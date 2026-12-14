@@ -52,39 +52,156 @@ function match(name: string, items: OrderedItem[]): { itemId: string | null; sco
   const best = ranked[0]; const second = ranked[1];
   return { itemId: best && best.score >= .72 && (!second || best.score - second.score >= .12) ? best.id : null, score: best?.score ?? 0 };
 }
-const money = /(?:\b(?:RM|MYR)\s*)?(-?\d+(?:,\d{3})*\.\d{2})(?!\d)/gi;
-const cents = (s: string) => Math.round(Number(s.replaceAll(',', '')) * 100);
+// POS exports may print decimal commas, RM suffixes, and accounting negatives.
+// Require two fractional digits, so dates, quantities and item codes aren't prices.
+const money = /(?<![\d.,])(?:(?:RM|MYR)\s*)?([-−]?\s*(?:\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}|\d+[.,]\d{2})(?:[-−])?)(?![\d.,%])/gi;
+function amountValue(token: string): number {
+  const sign = /[-−]/.test(token) ? -1 : 1;
+  const digits = token.replace(/\D/g, '');
+  return sign * Number(digits);
+}
+function finalAmount(line: string): { index: number; value: number } | null {
+  const value = [...line.matchAll(money)].at(-1);
+  if (!value) return null;
+  const rawStart = value.index!;
+  const before = line.slice(0, rawStart);
+  const after = line.slice(rawStart + value[0].length);
+  if (!/^\s*(?:RM|MYR)?\s*(?:[A-Z*]|\))?\s*$/i.test(after)) return null;
+  const parenthetical = /\(\s*$/.test(before) && /\)\s*$/.test(after);
+  const index = parenthetical ? before.lastIndexOf('(') : rawStart;
+  return { index, value: amountValue(value[1]!) * (parenthetical && amountValue(value[1]!) > 0 ? -1 : 1) };
+}
+function stripColumnSeparator(s: string): string {
+  return s.trim().replace(/[:=@|\s]+$/, '').trim();
+}
+type Columns = { trailingQty: boolean; leadingUnit: boolean };
+function parseItem(label: string, value: number, columns: Columns, items: OrderedItem[]): ReceiptLine & { inconsistentUnit: boolean } {
+  let qty = 1;
+  let name = label;
+  let inconsistentUnit = false;
+  const unit = finalAmount(name);
+  const hasUnit = unit != null && unit.index > 0;
+  const withoutUnit = hasUnit ? stripColumnSeparator(name.slice(0, unit.index)) : name;
+  // First prefer a whole known dish name ("Combo 2" or "2 Eggs").
+  // A bare trailing number is quantity only with a column header or arithmetic evidence.
+  if (match(withoutUnit, items).score !== 1) {
+    const leading = withoutUnit.match(/^(\d+)\s*(?:[xX×]\s*|\s+)(.+)$/);
+    const trailingExplicit = withoutUnit.match(/^(.*?)\s+[xX×]\s*(\d+)$/);
+    const trailingBare = withoutUnit.match(/^(.*?)\s+(\d+)$/);
+    if (leading) {
+      qty = Number(leading[1]); name = leading[2]!.trim();
+    } else if (trailingExplicit) {
+      qty = Number(trailingExplicit[2]); name = trailingExplicit[1]!.trim();
+    } else if (trailingBare && (columns.trailingQty ||
+        (hasUnit && unit.value * Number(trailingBare[2]) === value &&
+          match(trailingBare[1]!, items).itemId != null))) {
+      qty = Number(trailingBare[2]); name = trailingBare[1]!.trim();
+    }
+  }
+  if (hasUnit) {
+    if (unit.value * qty === value) {
+      if (name === label) name = withoutUnit;
+    } else {
+      inconsistentUnit = true;
+      if (name === label) name = withoutUnit;
+    }
+  } else if (columns.leadingUnit) {
+    // A heading explicitly declares that the unit price is before the item.
+    const leadingUnit = name.match(/^((?:RM|MYR)?\s*\d+[.,]\d{2})\s+(.+)$/i);
+    if (leadingUnit) {
+      inconsistentUnit = amountValue(leadingUnit[1]!) * qty !== value;
+      name = leadingUnit[2]!;
+    }
+  }
+  const suggestion = match(name, items);
+  return {name, qty, totalCents:value, itemId:inconsistentUnit ? null : suggestion.itemId, score:suggestion.score, inconsistentUnit};
+}
+const receiptMetadata = /^(cash|change|credit card|debit card|card|visa|mastercard|payment|paid|tender|balance|amount paid|tunai|baki|invoice|receipt|date|time|table|tel|terminal|tax id|ref)\b/;
+const rateType = (key:string) => /^(sst|gst|vat|tax|service tax|sales tax|cukai)\b/.test(key) || /^(税|稅)/.test(key) ? 'tax' :
+  /^(service charge|service chg|service fee|svc charge|svc chg|s charge|sc|caj perkhidmatan)\b/.test(key) || /^(服务费|服務費)/.test(key) ? 'service' : null;
+const subtotalLabel = (key:string) => /^(?:sub\s*total|nett? before tax|jumlah kecil)\b/.test(key) || /^(小计|小計)/.test(key);
+const grandTotalLabel = (key:string) => /^(?:grand total|net total|nett total|total due|total payable|amount due|amount payable|total|jumlah(?: keseluruhan)?|总计|總計|合计|合計|应付|應付)(?:\s+(?:rm|myr|incl(?:uding|usive)?(?:\s+\d+(?:\s+\d+)?)?(?:\s+(?:sst|gst|vat|tax))?))?$/.test(key);
+const totalRank = (key:string) => /^(?:total (?:due|payable)|amount (?:due|payable)|应付|應付)/.test(key) ? 3 :
+  /^(?:grand total|nett? total|jumlah keseluruhan)/.test(key) ? 2 : 1;
+const summaryLabel = (key:string) => subtotalLabel(key) || grandTotalLabel(key) ||
+  /^(total tax|total sst|total gst|tax total|jumlah cukai|total service charge|discount|promo|rebate|diskaun|rounding|round off|pembundaran)\b/.test(key) ||
+  rateType(key) != null || /^(税|稅|服务费|服務費|折扣|舍入)/.test(key);
 export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
   const draft: ReceiptDraft = { lines:[], items, warnings:[], taxCents:0, serviceCents:0, discountCents:0, roundingCents:0, totalCents:null, subtotalCents:null };
   let taxTotal: number | null = null; let serviceTotal: number | null = null; let taxInclusive = false;
   const taxRates:number[]=[]; const serviceRates:number[]=[];
+  const printedTotals = new Map<number, Set<number>>();
+  const pending: string[] = [];
+  let blankLines=0;
+  const columns: Columns = { trailingQty:false, leadingUnit:false };
   for (const source of text.normalize('NFKC').split(/\r?\n/)) {
-    const line=source.trim(); if (!line) continue;
-    if(line.length>500){draft.warnings.push('Long receipt line omitted; check the original.');continue;}
-    const rate=line.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*%\s*$/);
-    if(rate){const key=norm(rate[1]!);const pct=Number(rate[2]);if(pct>=0&&pct<=100){if(/^(sst|gst|vat|tax|service tax|sales tax|cukai)\b/.test(key))taxRates.push(pct);else if(/^(service charge|service chg|svc charge|sc|caj perkhidmatan)\b/.test(key))serviceRates.push(pct);}continue;}
-    const amounts=[...line.matchAll(money)]; const end=amounts.at(-1); if (!end || !/^[\s*]*$/.test(line.slice(end.index!+end[0].length))) continue;
-    const value=cents(end[1]!); if(!Number.isSafeInteger(value)||Math.abs(value)>100_000_000){draft.warnings.push('Receipt amount is out of range. Check the original.');continue;} let name=line.slice(0,end.index).trim().replace(/[:=\s]+$/,''); const key=norm(name);
-    if (!key || /^(cash|change|credit card|debit card|card|visa|mastercard|payment|paid|tender|balance|amount paid|tunai|baki)\b/.test(key)) continue;
-    if (/^(?:sub\s*total|nett? before tax|jumlah kecil)\b/.test(key)||/^(小计|小計)/.test(key)) { draft.subtotalCents=value; continue; }
+    const line=source.trim();
+    // Tesseract may insert a paragraph break inside a wrapped dish name.
+    // Retain one blank only; the unique-match/arithmetic checks still apply.
+    if (!line) { if(++blankLines>1)pending.length=0; continue; }
+    blankLines=0;
+    if(line.length>500){draft.warnings.push('Long receipt line omitted; check the original.');pending.length=0;continue;}
+    const header=norm(line);
+    const descriptionIndex=header.search(/\b(?:item|description|product|barang|nama)\b/);
+    const qtyIndex=header.search(/\b(?:qty|quantity|kuantiti)\b/);
+    if(descriptionIndex>=0 && qtyIndex>=0 && /\b(?:total|amount|amt|jumlah)\b/.test(header)){
+      const unitIndex=header.search(/\b(?:unit price|unit|price|harga)\b/);
+      columns.trailingQty=qtyIndex>descriptionIndex;
+      columns.leadingUnit=unitIndex>=0 && unitIndex<descriptionIndex;
+      pending.length=0; continue;
+    }
+    const rate=line.match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*%\s*$/);
+    if(rate){
+      const kind=rateType(norm(rate[1]!));
+      if(kind){const pct=Number(rate[2]!.replace(',', '.'));if(pct>=0&&pct<=100)(kind==='tax'?taxRates:serviceRates).push(pct);pending.length=0;continue;}
+    }
+    const end=finalAmount(line);
+    if(!end){
+      if(receiptMetadata.test(header) || !header){pending.length=0;continue;}
+      // Only adjacent, non-metadata lines can continue a wrapped item or label.
+      if(pending.length===2)pending.shift();
+      pending.push(line);
+      continue;
+    }
+    const value=end.value;
+    if(!Number.isSafeInteger(value)||Math.abs(value)>100_000_000){draft.warnings.push('Receipt amount is out of range. Check the original.');pending.length=0;continue;}
+    let name=stripColumnSeparator(line.slice(0,end.index));
+    const preceding=pending.splice(0);
+    if(!norm(name) && preceding.length && summaryLabel(norm(preceding.at(-1)!)))name=preceding.pop()!;
+    const key=norm(name);
+    if(receiptMetadata.test(key))continue;
+    if(subtotalLabel(key)){draft.subtotalCents=value;continue;}
     if (/^(?:total tax|total sst|total gst|tax total|jumlah cukai)\b/.test(key)) { taxTotal=Math.abs(value); continue; }
     if (/^(?:sst|gst|vat|tax|service tax|sales tax|cukai|cukai perkhidmatan)\b/.test(key)||/^(税|稅)/.test(key)) { draft.taxCents+=Math.abs(value); if (/incl|inclusive|included/.test(key)) taxInclusive=true; continue; }
     if (/^(?:total service charge)\b/.test(key)) { serviceTotal=Math.abs(value); continue; }
     if (/^(?:service charge|service chg|service fee|svc charge|svc chg|s charge|sc|caj perkhidmatan)\b/.test(key)||/^(服务费|服務費)/.test(key)) { draft.serviceCents+=Math.abs(value); continue; }
     if (/^(?:discount|promo|rebate|diskaun)\b/.test(key)||/^折扣/.test(key)) { draft.discountCents+=Math.abs(value); continue; }
     if (/^(?:rounding|round off|rounding adjustment|pembundaran)\b/.test(key)||/^舍入/.test(key)) { draft.roundingCents+=value; continue; }
-    if (/^(?:grand total|net total|nett total|total due|total payable|amount due|amount payable|total|jumlah(?: keseluruhan)?|总计|總計|合计|合計|应付|應付)$/.test(key)) { draft.totalCents=value; continue; }
-    if (/^(?:invoice|receipt|date|time|table|tel|terminal|tax id|ref)\b/.test(key)) continue;
-    let qty=1; const leading=name.match(/^(\d+)\s*(?:[xX×]\s*|\s+)(.+)$/); const trailing=name.match(/^(.*?)\s+[xX×]\s*(\d+)$/);
-    if (leading) { qty=Number(leading[1]); name=leading[2]!.trim(); } else if(trailing) { name=trailing[1]!.trim(); qty=Number(trailing[2]); }
-    // Common POS: qty, description, unit price, line total. Strip unit price only when arithmetic agrees.
-    const unit=[...name.matchAll(money)].at(-1);
-    if (unit && /^[\s]*$/.test(name.slice(unit.index!+unit[0].length))) {
-      if (cents(unit[1]!)*qty===value) name=name.slice(0,unit.index).trim();
-      else draft.warnings.push(`Check unit price and quantity: ${line}`);
+    if(grandTotalLabel(key)){
+      const rank=totalRank(key);
+      const values=printedTotals.get(rank)??new Set<number>(); values.add(value); printedTotals.set(rank,values);
+      continue;
     }
-    if (qty<1 || !Number.isSafeInteger(qty) || value<0 || !norm(name)) { draft.warnings.push(`Check receipt line: ${line}`); continue; }
-    draft.lines.push({name,qty,totalCents:value,...match(name,items)});
+    let best = parseItem(name,value,columns,items);
+    // Only attach unpriced fragments if the combined label has a unique,
+    // stronger match. Loose text (headers, modifiers, notes) isn't an item.
+    for(let i=preceding.length-1;i>=0;i--){
+      if(summaryLabel(norm(preceding[i]!)))break;
+      const joined=stripColumnSeparator([...preceding.slice(i),name].join(' '));
+      const candidate=parseItem(joined,value,columns,items);
+      if(candidate.itemId && candidate.score>=.85 && (!best.itemId || candidate.score>best.score+.08))best=candidate;
+    }
+    if ((!key && !best.itemId) || best.qty<1 || !Number.isSafeInteger(best.qty) || value<0 || !norm(best.name)) {
+      draft.warnings.push(`Check receipt line: ${line}`); continue;
+    }
+    if(best.inconsistentUnit)draft.warnings.push(`Check unit price and quantity: ${line}`);
+    const {inconsistentUnit: _inconsistentUnit, ...receiptLine}=best;
+    draft.lines.push(receiptLine);
+  }
+  if(printedTotals.size){
+    const bestTotals=printedTotals.get(Math.max(...printedTotals.keys()))!;
+    if(bestTotals.size===1)draft.totalCents=[...bestTotals][0]!;
+    else draft.warnings.push('Conflicting printed totals. Enter the final receipt total before applying.');
   }
   if(taxTotal!=null){if(draft.taxCents!==0&&draft.taxCents!==taxTotal)draft.warnings.push('Tax breakdown differs from printed tax total.');draft.taxCents=taxTotal;}
   if(serviceTotal!=null)draft.serviceCents=serviceTotal;
@@ -101,7 +218,7 @@ export function parseReceipt(text: string, items: OrderedItem[]): ReceiptDraft {
   } else if(taxRates.length||serviceRates.length)draft.warnings.push('Enter the printed grand total and verify percentage-only charges.');
   if(taxInclusive || (draft.taxCents>0 && draft.totalCents===base+draft.serviceCents-draft.discountCents+draft.roundingCents)) {draft.warnings.push('Tax may already be included in item prices. Check the printed total; no extra tax added.');draft.taxCents=0;}
   if(draft.subtotalCents!=null && draft.subtotalCents!==base)draft.warnings.push('Printed subtotal differs from extracted items.');
-  if(draft.totalCents==null)draft.warnings.push('No grand total found. Enter the printed total before applying.');
+  if(draft.totalCents==null && printedTotals.size===0)draft.warnings.push('No grand total found. Enter the printed total before applying.');
   if(!draft.lines.length)draft.warnings.push('No receipt items found. Edit the extracted text or enter items manually.');
   return draft;
 }
