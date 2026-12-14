@@ -57,7 +57,7 @@ MakanKira turns that whole flow into a few guided screens — traceable, fair, a
 - Create a meal session with restaurant, date/time, seat/table, and organizer payment details.
 - Provide the menu any way you have it: **add items manually, import from Excel, paste a menu URL, or upload menu images**.
 - Download a menu Excel template and export the menu reference.
-- From the organizer's **Menu → Scan menu photo**, take a photo, choose an image from your device, or scan a menu photo already attached to the meal. Free same-origin Tesseract OCR runs in the browser; select English, Malay + English, or Simplified Chinese + English. Review/edit extracted names and optional estimated RM prices, remove headings or mistaken lines, add missing items, then confirm. Repeated names are skipped without overwriting existing menu items or actual bill prices. New scan images stay on the device; use the meal's existing Add photos feature if you also want a shared reference photo. Participants can view attached photos and order imported items but cannot upload menu photos or use the organizer's batch import.
+- From the organizer's **Menu → Scan menu photo**, take a photo, choose an image from your device, or scan a menu photo already attached to the meal. Free same-origin Tesseract OCR runs in the browser; select English, Malay + English, or Simplified Chinese + English. Review/edit extracted names and optional estimated RM prices, remove headings or mistaken lines, add missing items, then confirm. Repeated names are skipped without overwriting existing menu items or actual bill prices. Layout-aware OCR attempts separate card grids, wrapped dish names, aligned size/price variants, plain price rows and price matrices; when positions are ambiguous, missing prices stay blank for review. The original recognized text can be expanded to help recover omitted items. New scan images stay on the device; use the meal's existing Add photos feature if you also want a shared reference photo. Participants can view attached photos and order imported items but cannot upload menu photos or use the organizer's batch import.
 
 **🧾 Ordering**
 - Participants submit orders with name, mobile number, items, quantities, and per-item remarks.
@@ -69,7 +69,7 @@ MakanKira turns that whole flow into a few guided screens — traceable, fair, a
 - Finalize to lock the order, then **export a multi-tab restaurant order workbook** (meal info, item summary, individual orders, menu reference).
 
 **➗ Bill splitting**
-- Enter actual item prices, tax, service charge, discount, company claim/subsidy, and rounding after the meal.
+- Enter actual item prices, tax, service charge, discount, company claim/subsidy, and rounding after the meal. Receipt OCR supports varied POS column orders, wrapped item names, multiple numeric/summary formats and uncertain matches; check quantities, tax, service, discounts, rounding and the receipt total before applying.
 - Three calculation modes:
   - **Item-based** — everyone pays for what they ordered (default).
   - **Equal split** — the bill divided evenly.

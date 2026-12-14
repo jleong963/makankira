@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+
 import '../../api/models.dart';
-import '../billing/receipt_ocr.dart';
+import 'menu_ocr.dart';
 import 'menu_controller.dart';
 import 'menu_images_controller.dart';
 import 'menu_photo_parser.dart';
@@ -53,6 +56,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
   bool _busy = false;
   bool _sourceChanged = false;
   String? _error;
+  String? _rawScanText;
 
   String tr(String en, String ms, String zh) =>
       menuScanText(context, en, ms, zh);
@@ -91,9 +95,9 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
         final response = await http.get(Uri.parse(attached.url));
         if (response.statusCode != 200)
           throw StateError('Photo is unavailable');
-        result = await readReceiptImage(response.bodyBytes, _ocrLanguage);
+        result = await readMenuImage(response.bodyBytes, _ocrLanguage);
       } else if (camera) {
-        result = await captureReceiptImage(_ocrLanguage);
+        result = await captureMenuImage(_ocrLanguage);
       } else {
         final selected = await FilePicker.pickFiles(
           type: FileType.image,
@@ -102,7 +106,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
         if (selected == null || selected.files.isEmpty) return;
         final bytes = selected.files.single.bytes;
         if (bytes == null) throw StateError('Photo could not be opened');
-        result = await readReceiptImage(bytes, _ocrLanguage);
+        result = await readMenuImage(bytes, _ocrLanguage);
       }
       if (!mounted) return;
       if (result.trim().isEmpty) {
@@ -115,7 +119,20 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
         );
         return;
       }
-      _text.text = result;
+      final scan = jsonDecode(result) as Map<String, dynamic>;
+      final extracted = scan['text'] as String? ?? '';
+      if (extracted.trim().isEmpty) {
+        setState(
+          () => _error = tr(
+            'No menu text found. Try a clearer photo.',
+            'Tiada teks menu ditemui. Cuba foto yang lebih jelas.',
+            '未识别菜单文字。请尝试更清晰的照片。',
+          ),
+        );
+        return;
+      }
+      _rawScanText = scan['raw'] as String?;
+      _text.text = extracted;
       _parse();
     } catch (_) {
       if (mounted)
@@ -254,6 +271,22 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: LinearProgressIndicator(),
+                ),
+              if (_rawScanText != null)
+                ExpansionTile(
+                  title: Text(
+                    tr(
+                      'View original OCR text',
+                      'Lihat teks OCR asal',
+                      '查看原始识别文字',
+                    ),
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: SelectableText(_rawScanText!),
+                    ),
+                  ],
                 ),
               const SizedBox(height: 16),
               TextField(
