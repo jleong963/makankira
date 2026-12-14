@@ -94,3 +94,30 @@ export async function setActualPrices(
   if (stmts.length > 0) await batchWrite(stmts);
   return listMenuItems(mealId);
 }
+
+/** Add reviewed photo suggestions atomically, without changing or duplicating
+ * existing items (including previously ordered items). Estimated price only. */
+export async function importReviewedPhotoItems(mealId: string, raw: unknown): Promise<{ added: number; skipped: number }> {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) {
+    throw new HttpError(400, 'invalid_request', 'Select 1 to 100 menu items');
+  }
+  const items = raw.map((entry) => {
+    if (entry == null || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new HttpError(400, 'invalid_request', 'Invalid menu item');
+    }
+    const e = entry as Input;
+    const name = typeof e.name === 'string' ? e.name.trim().replace(/\s+/g, ' ') : '';
+    if (!name || name.length > 150) throw new HttpError(400, 'invalid_request', 'Item name must be 1 to 150 characters');
+    const price = optionalIntCents(e.estimatedPriceCents, 'estimatedPriceCents');
+    if (price != null && price > 9999999) throw new HttpError(400, 'invalid_amount', 'Price exceeds maximum');
+    return { name, price };
+  });
+  const results = await batchWrite(items.map(({ name, price }) => ({
+    sql: `INSERT INTO menu_items (id, meal_session_id, name, estimated_price_cents, available, sort_order)
+          SELECT ?, ?, ?, ?, 1, COALESCE((SELECT MAX(sort_order)+1 FROM menu_items WHERE meal_session_id = ?),0)
+          WHERE NOT EXISTS (SELECT 1 FROM menu_items WHERE meal_session_id = ? AND lower(trim(name)) = lower(?))`,
+    args: [newId('item'), mealId, name, price, mealId, mealId, name],
+  })));
+  const added = results.reduce((n, result) => n + result.rowsAffected, 0);
+  return { added, skipped: items.length - added };
+}

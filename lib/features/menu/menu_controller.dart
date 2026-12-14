@@ -20,6 +20,12 @@ class MenuRepository {
     return MenuItem.fromJson(data['menuItem'] as Map<String, dynamic>);
   }
 
+  Future<Map<String, dynamic>> importPhotoItems(String mealId, List<Map<String, dynamic>> items) async {
+    final data = await _api.postJson('/meals/$mealId/menu-items/photo-import', body: {'items': items});
+    ref.invalidate(menuListProvider(mealId));
+    return data;
+  }
+
   Future<void> update(String mealId, String itemId, Map<String, dynamic> body) async {
     await _api.patchJson('/meals/$mealId/menu-items/$itemId', body: body);
     ref.invalidate(menuListProvider(mealId));
