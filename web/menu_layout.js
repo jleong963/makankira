@@ -169,10 +169,114 @@
       const max=Math.max(...candidates.map(a=>a.h));
       const anchor=candidates.filter(a=>a.h>=max*.82).at(-1);
       const title=wrapTitle(aligned,anchor,anchor.h);
-      if(title.name.length<=150&&letters(title.name))found.push({name:title.name,price:amount(match[1]),top:title.top,x:l.x0});
+      if(title.name.length<=150&&letters(title.name))found.push({name:title.name,price:amount(match[1]),top:title.top,x:l.x0,
+        confidence:l.confidence,x0:Math.max(0,l.x0-l.h*.65),y0:Math.max(0,l.y0-l.h*.55),x1:l.x1+l.h*2.4,y1:l.y1+l.h*.55});
     }
     if(found.length<2)return {text:'',cards:0};
-    return {cards:found.length,text:found.sort((a,b)=>a.top-b.top||a.x-b.x).map(e=>e.name+' RM '+e.price).join('\n')};
+    found.sort((a,b)=>a.top-b.top||a.x-b.x);
+    return {cards:found.length,regions:found,text:found.map(e=>e.name+' RM '+e.price).join('\n')};
+  }
+  // Some desktop menus have several cards sharing a baseline. OCR AUTO may
+  // merge their price lines and omit one of the titles; SPARSE often gets the
+  // titles but misreads the small prices. Keep coordinates from both passes.
+  function splitWideLines(blocks) {
+    return readLines(blocks).flatMap(l=>{
+      const groups=[];
+      for(const w of l.words.sort((a,b)=>a.x0-b.x0)){
+        const last=groups.at(-1);
+        if(!last||w.x0-last.at(-1).x1>l.h*2.2)groups.push([w]);
+        else last.push(w);
+      }
+      return groups.map(words=>({
+        text:words.map(w=>w.text).join(' '),words,
+        x0:Math.min(...words.map(w=>w.x0)),x1:Math.max(...words.map(w=>w.x1)),
+        y0:Math.min(...words.map(w=>w.y0)),y1:Math.max(...words.map(w=>w.y1)),
+        h:median(words.map(height)),confidence:median(words.map(w=>w.confidence))
+      }));
+    });
+  }
+  // Recognize a price anchor, even when OCR garbled one digit. A malformed
+  // token can locate a crop but cannot itself supply a price.
+  const anchorPrice = s => /^(?:RM|MYR)\s*[A-Z\d.,]*\d[A-Z\d.,]*$/i.test(s.trim());
+  const exactPrice = s => {
+    const m=s.trim().match(/^(?:RM|MYR)\s*(\d{1,5}(?:[.,]\d{1,2})?)$/i);
+    return m?amount(m[1]):null;
+  };
+  function findAlignedCards(sparseBlocks,plainBlocks) {
+    const sparse=splitWideLines(sparseBlocks),plain=splitWideLines(plainBlocks);
+    const anchors=plain.filter(l=>anchorPrice(l.text));
+    for(const l of sparse.filter(l=>anchorPrice(l.text))){
+      const prior=anchors.find(a=>Math.abs(a.x0-l.x0)<Math.max(a.h,l.h)&&Math.abs(mid(a)-mid(l))<Math.max(a.h,l.h));
+      if(!prior)anchors.push(l);
+      else if(exactPrice(prior.text)!=null&&exactPrice(l.text)!=null&&Number(exactPrice(prior.text))===Number(exactPrice(l.text)))prior.agreement=true;
+      else if(!exactPrice(prior.text)&&exactPrice(l.text)&&l.confidence>prior.confidence)Object.assign(prior,l);
+    }
+    if(anchors.length<2)return [];
+    const h=median(anchors.map(l=>l.h));
+    // Repeated, standalone currency rows are strong evidence of cards; avoid
+    // grabbing an ordinary item list or unrelated single prices.
+    const output=[];
+    for(const row of rowGroups(anchors,h)){
+      if(row.words.length<2)continue;
+      const prices=row.words;
+      const priceH=median(prices.map(l=>l.h));
+      const candidates=prices.map(p=>[...sparse,...plain].filter(l=>
+        Math.abs(l.x0-p.x0)<priceH*1.25&&l.y1<p.y0-priceH*.65&&
+        p.y0-l.y1<priceH*13&&l.h>=priceH*.75&&l.confidence>=50&&
+        titleLike(l,priceH*.75)&&!anchorPrice(l.text)&&l.text.length<=110
+      ));
+      let best=[], bestScore=-Infinity;
+      for(const seed of candidates.flat()){
+        const selected=candidates.map(list=>list.filter(l=>
+          Math.abs(mid(l)-mid(seed))<Math.max(priceH,seed.h)*.8&&
+          l.h>=seed.h*.72&&l.h<=seed.h*1.4
+        ).sort((a,b)=>b.h-a.h||b.confidence-a.confidence)[0]||null);
+        const count=selected.filter(Boolean).length;
+        if(count<2||count<Math.ceil(prices.length*.6))continue;
+        const names=new Set(selected.filter(Boolean).map(l=>l.text.toLowerCase()));
+        const score=count*1000+names.size*180+median(selected.filter(Boolean).map(l=>l.h))*12+
+          median(selected.filter(Boolean).map(l=>l.confidence));
+        if(score>bestScore){best=selected;bestScore=score;}
+      }
+      if(!best.length)continue;
+      for(let i=0;i<best.length;i++)if(best[i]){
+        const p=prices[i],title=best[i];
+        // Restrict each crop to its own narrow price region, never a neighbor.
+        const next=prices[i+1];
+        output.push({name:title.text,price:exactPrice(p.text),confidence:p.confidence,agreement:p.agreement===true,
+          x0:Math.max(0,p.x0-priceH*.65),y0:Math.max(0,p.y0-priceH*.55),
+          x1:Math.min(p.x1+priceH*2.4,next?next.x0-priceH*.5:Infinity),
+          y1:p.y1+priceH*.55,top:title.y0,x:title.x0});
+      }
+    }
+    return output;
+  }
+  // Estimate small rotations from long, coherent OCR text lines. A sparse
+  // pair of words is insufficient; reject inconsistent baselines rather than
+  // rotating ordinary multi-column or decorative designs.
+  function estimateSkew(blocks) {
+    const lines=readLines(blocks), estimates=[];
+    for(const l of lines){
+      const ws=l.words.filter(w=>w.confidence>=40&&height(w)>0).sort((a,b)=>a.x0-b.x0);
+      if(ws.length<4)continue;
+      const h=median(ws.map(height)), cx=w=>(w.x0+w.x1)/2;
+      if(cx(ws.at(-1))-cx(ws[0])<h*14)continue;
+      const slopes=[];
+      for(let i=0;i<ws.length;i++)for(let j=i+1;j<ws.length;j++){
+        const dx=cx(ws[j])-cx(ws[i]);
+        if(dx>h*5)slopes.push((mid(ws[j])-mid(ws[i]))/dx);
+      }
+      if(slopes.length<4)continue;
+      const slope=median(slopes);
+      const offset=median(ws.map(w=>mid(w)-slope*cx(w)));
+      if(median(ws.map(w=>Math.abs(mid(w)-slope*cx(w)-offset)))>h*.23)continue;
+      if(Math.abs(slope)<.009||Math.abs(slope)>.15)continue;
+      estimates.push(slope);
+    }
+    if(!estimates.length)return 0;
+    const m=median(estimates);
+    if(estimates.some(s=>Math.abs(s-m)>.025))return 0;
+    return Math.atan(m);
   }
   // Plain menus: combine words that share a baseline, preserving wide gaps
   // between independently priced menu columns.
@@ -181,7 +285,16 @@
     const h=median(lines.map(l=>l.h));
     if(!lines.length)return '';
     const rows=rowGroups(lines.flatMap(l=>l.words),h);
-    return rows.map(r=>r.words.map((w,i)=>i?(w.x0-r.words[i-1].x1>h*2?'    ':' ')+w.text:w.text).join('')).join('\n');
+    return rows.map((r,i)=>{
+      const text=r.words.map((w,j)=>j?(w.x0-r.words[j-1].x1>h*2?'    ':' ')+w.text:w.text).join('');
+      if(anchorPrice(text)||/^[\d.,]+$/.test(text.trim())){
+        const prior=rows[i-1];
+        // A detached amount at the far edge of a tilted/photo layout cannot
+        // safely be attributed to the preceding item just by reading order.
+        if(!prior||r.y-prior.y>h*4||Math.abs(r.words[0].x0-prior.words[0].x0)>h*1.5)return '';
+      }
+      return text;
+    }).join('\n');
   }
-  globalThis.mkMenuLayout={buildCards,buildSingleCards,positionedText};
+  globalThis.mkMenuLayout={buildCards,buildSingleCards,findAlignedCards,estimateSkew,positionedText};
 })();

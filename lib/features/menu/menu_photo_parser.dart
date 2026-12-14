@@ -122,7 +122,10 @@ List<MenuPhotoItem> parseMenuPhotoText(String text) {
     // only where it has actually preserved a wide gap.
     final columns = raw
         .replaceAllMapped(
-          RegExp(r'(\d[.,]\d{2})\s{2,}(?=\D)'),
+          RegExp(
+            r'((?:(?:RM|MYR)\s*\d{1,5}(?:[.,]\d{1,2})?|\d[.,]\d{1,2}))\s{2,}(?=\D)',
+            caseSensitive: false,
+          ),
           (m) => '${m[1]}\n',
         )
         .split('\n');
@@ -149,7 +152,17 @@ List<MenuPhotoItem> parseMenuPhotoText(String text) {
           _nonItem.hasMatch(line) ||
           line.length > 150)
         continue;
-      items.add(MenuPhotoItem(line.replaceAll(RegExp(r'\s+'), ' '), cents));
+      items.add(
+        MenuPhotoItem(
+          line
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .replaceAllMapped(
+                RegExp(r'(\p{Script=Han})\s+(?=\p{Script=Han})', unicode: true),
+                (m) => m[1]!,
+              ),
+          cents,
+        ),
+      );
       if (columns.length == 1 && cents == null)
         previousUnpriced = items.length - 1;
       if (items.length == 100) return items;

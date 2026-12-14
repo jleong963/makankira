@@ -201,9 +201,9 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
             children: [
               Text(
                 tr(
-                  'Take or select a clear menu photo. Text is recognized on this device, without an OCR service. Review the results before adding them to the shared menu.',
-                  'Ambil atau pilih foto menu yang jelas. Teks dikenali pada peranti ini tanpa perkhidmatan OCR. Semak hasil sebelum menambahnya ke menu bersama.',
-                  '拍摄或选择清晰菜单照片。文字在本设备识别，无需外部 OCR 服务。添加到共享菜单前请核对结果。',
+                  'Take a photo or select a screenshot of a menu. Fill the frame with clear text. Tilt laminated menus away from reflections; crop out browser controls or background if needed. Recognition stays on this device. Review all items and prices before adding them.',
+                  'Ambil foto atau pilih tangkapan skrin menu. Pastikan teks jelas dan memenuhi bingkai. Condongkan menu berlamina untuk mengelakkan pantulan cahaya; potong kawalan pelayar atau latar jika perlu. Pengecaman dibuat pada peranti ini. Semak semua item dan harga sebelum menambahnya.',
+                  '拍摄菜单或选择菜单截图。请保持文字清晰并充满画面。调整覆膜菜单的拍摄角度以避开反光，必要时裁掉浏览器界面或背景。识别在本设备完成。添加前请核对所有餐品和价格。',
                 ),
               ),
               const SizedBox(height: 12),
@@ -323,9 +323,9 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
               ),
               Text(
                 tr(
-                  'Blank prices are allowed. Imported prices are estimates only. Existing names will be skipped, not overwritten. Rename size variants before saving.',
-                  'Harga boleh dikosongkan. Harga import adalah anggaran sahaja. Nama sedia ada dilangkau, bukan ditulis ganti. Namakan semula variasi saiz sebelum menyimpan.',
-                  '价格可留空。导入价格仅为预估价。已有名称会跳过，不会覆盖。不同规格请先改名再保存。',
+                  'Blank prices are allowed, including unreadable prices. Imported prices are estimates only. Existing names will be skipped, not overwritten. Rename size variants before saving.',
+                  'Harga yang tidak jelas boleh dikosongkan. Harga import adalah anggaran sahaja. Nama sedia ada dilangkau, bukan ditulis ganti. Namakan semula variasi saiz sebelum menyimpan.',
+                  '无法识别的价格可留空。导入价格仅为预估价。已有名称会跳过，不会覆盖。不同规格请先改名再保存。',
                 ),
               ),
               for (final row in _rows)

@@ -126,3 +126,17 @@ test('OCR paragraph break inside wrapped receipt name remains matchable',()=>{
   assert.deepEqual(d.lines.map(l=>[l.itemId,l.qty,l.totalCents]),[['1',2,3000],['2',1,1000]]);
   assert.equal(validateReceipt({...d},items).total,4000);
 });
+
+test('Chinese OCR spaces within names and summary labels are normalized',()=>{
+  const stock=[{...items[0]!,name:'鸡饭',qty:2},{...items[1]!,name:'柠檬茶',qty:1}];
+  const d=parseReceipt('2 鸡 饭 24.00\n柠檬 茶 5.00\n小 计 29.00\n服务 费 2.90\n税 1.74\n折扣 -1.00\n四 舍 五 入 -0.04\n总 计 32.60',stock);
+  assert.deepEqual(d.lines.map(l=>[l.itemId,l.qty,l.totalCents]),[['1',2,2400],['2',1,500]]);
+  assert.equal(d.subtotalCents,2900);
+  assert.equal(validateReceipt({...d},stock).total,3260);
+});
+
+test('camera border specks are ignored without losing leading quantities',()=>{
+  const d=parseReceipt('| CAFE\n© 2 Chicken Teriyaki 24.00│\n| Tea 5.00\n| SUBTOTAL 29.00\nSST 1.74\nTOTAL DUE 30.74 ‘',items);
+  assert.deepEqual(d.lines.map(l=>[l.itemId,l.qty,l.totalCents]),[['1',2,2400],['2',1,500]]);
+  assert.equal(validateReceipt({...d},items).total,3074);
+});
