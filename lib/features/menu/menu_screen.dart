@@ -6,6 +6,7 @@ import '../../shared/browser.dart';
 import '../../shared/formatters.dart';
 import '../meals/meals_controller.dart';
 import 'menu_controller.dart';
+import 'menu_photo_import_screen.dart';
 import '../../shared/language_menu.dart';
 
 String _centsToInput(int? c) => c == null ? '' : (c / 100).toStringAsFixed(2);
@@ -52,7 +53,12 @@ class MenuScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final menu = ref.watch(menuListProvider(mealId));
-    final menuUrl = ref.watch(mealDetailProvider(mealId)).asData?.value.meal.menuUrl;
+    final menuUrl = ref
+        .watch(mealDetailProvider(mealId))
+        .asData
+        ?.value
+        .meal
+        .menuUrl;
     return Scaffold(
       appBar: AppBar(
         title: Text(l.menuManager),
@@ -71,42 +77,102 @@ class MenuScreen extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: Text(l.addItem),
       ),
-      body: menu.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('${l.errorTitle}: $e')),
-        data: (items) {
-          if (items.isEmpty) {
-            return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(l.noMenuItems)));
-          }
-          return ListView.separated(
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, i) {
-              final item = items[i];
-              final price = item.actualPriceCents ?? item.estimatedPriceCents;
-              return ListTile(
-                leading: Icon(item.available ? Icons.check_circle_outline : Icons.block,
-                    color: item.available ? null : Theme.of(context).disabledColor),
-                title: Text(item.name),
-                subtitle: Text([
-                  if (item.category != null && item.category!.isNotEmpty) item.category!,
-                  if (price != null) formatRM(price),
-                ].join(' · ')),
-                onTap: () => _showEditor(context, item: item),
-                trailing: PopupMenuButton<String>(
-                  onSelected: (v) {
-                    if (v == 'edit') _showEditor(context, item: item);
-                    if (v == 'delete') _confirmDelete(context, ref, item);
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(value: 'edit', child: Text(l.edit)),
-                    PopupMenuItem(value: 'delete', child: Text(l.delete)),
-                  ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                label: Text(
+                  menuScanText(
+                    context,
+                    'Scan menu photo',
+                    'Imbas foto menu',
+                    '扫描菜单照片',
+                  ),
                 ),
-              );
-            },
-          );
-        },
+                icon: const Icon(Icons.document_scanner_outlined),
+                onPressed: () async {
+                  final result = await Navigator.of(context)
+                      .push<Map<String, dynamic>>(
+                        MaterialPageRoute(
+                          builder: (_) => MenuPhotoImportScreen(mealId: mealId),
+                        ),
+                      );
+                  if (!context.mounted || result == null) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        menuScanText(
+                          context,
+                          "${result['added']} added, ${result['skipped']} existing items skipped.",
+                          "${result['added']} ditambah, ${result['skipped']} item sedia ada dilangkau.",
+                          "已添加 ${result['added']} 项，跳过 ${result['skipped']} 个已有餐品。",
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          Expanded(
+            child: menu.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('${l.errorTitle}: $e')),
+              data: (items) {
+                if (items.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(l.noMenuItems),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final item = items[i];
+                    final price =
+                        item.actualPriceCents ?? item.estimatedPriceCents;
+                    return ListTile(
+                      leading: Icon(
+                        item.available
+                            ? Icons.check_circle_outline
+                            : Icons.block,
+                        color: item.available
+                            ? null
+                            : Theme.of(context).disabledColor,
+                      ),
+                      title: Text(item.name),
+                      subtitle: Text(
+                        [
+                          if (item.category != null &&
+                              item.category!.isNotEmpty)
+                            item.category!,
+                          if (price != null) formatRM(price),
+                        ].join(' · '),
+                      ),
+                      onTap: () => _showEditor(context, item: item),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (v) {
+                          if (v == 'edit') _showEditor(context, item: item);
+                          if (v == 'delete') _confirmDelete(context, ref, item);
+                        },
+                        itemBuilder: (context) => [
+                          PopupMenuItem(value: 'edit', child: Text(l.edit)),
+                          PopupMenuItem(value: 'delete', child: Text(l.delete)),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

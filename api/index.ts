@@ -47,7 +47,7 @@ import {
   getMealForOwner,
 } from './_lib/meals.js';
 import { listMethods, addMethod, updateMethod, deleteMethod, userScope, mealScope } from './_lib/paymentMethods.js';
-import { listMenuItems, addMenuItem, updateMenuItem, deleteMenuItem, setActualPrices } from './_lib/menu.js';
+import { listMenuItems, addMenuItem, updateMenuItem, deleteMenuItem, setActualPrices, importReviewedPhotoItems } from './_lib/menu.js';
 import { importFromExcel } from './_lib/menuImport.js';
 import {
   listOrders,
@@ -294,6 +294,10 @@ const routes: Route[] = [
   route('POST', 'meals/:mealId/menu-items/import', async (req, res, p) => {
     await requireOwnedMeal(req, p.mealId!);
     sendJson(res, 201, { menuItems: (await importFromExcel(p.mealId!, requireString(bodyObject(req), 'fileId'))).map(toMenuItem) });
+  }),
+  route('POST', 'meals/:mealId/menu-items/photo-import', async (req, res, p) => {
+    await requireOwnedMeal(req, p.mealId!);
+    sendJson(res, 201, await importReviewedPhotoItems(p.mealId!, bodyObject(req).items));
   }),
   route('GET', 'meals/:mealId/menu-items', async (req, res, p) => {
     await requireOwnedMeal(req, p.mealId!);
