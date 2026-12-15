@@ -30,17 +30,29 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final language = find.byType(DropdownButtonFormField<String>);
+      expect(tester.state<FormFieldState<String>>(language).value, 'en');
+      await tester.tap(language);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('EN + BM + 中文（简体）').last);
+      await tester.pumpAndSettle();
+      expect(tester.state<FormFieldState<String>>(language).value, 'mixed');
+      expect(tester.takeException(), isNull);
+
       Finder field(String label) => find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.decoration?.labelText == label,
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == label,
       );
 
       final source = field('Extracted menu text (editable)');
-      final scrollable = find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ).first;
+      final scrollable = find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
       await tester.scrollUntilVisible(source, 120, scrollable: scrollable);
-      await tester.enterText(source, 'Chicken Rice RM 12.50');
+      await tester.enterText(source, '鸡 饭 Nasi Ayam Chicken Rice RM 12.50');
       final extract = find.text('Extract items from text');
       await tester.ensureVisible(extract);
       await tester.tap(extract);
@@ -51,18 +63,29 @@ void main() {
       await tester.scrollUntilVisible(price, 120, scrollable: scrollable);
       await tester.pumpAndSettle();
       expect(name, findsOneWidget);
-      expect(tester.getRect(price).top - tester.getRect(name).bottom,
-          greaterThanOrEqualTo(16));
+      expect(
+        tester.widget<TextField>(name).controller?.text,
+        '鸡饭 Nasi Ayam Chicken Rice',
+      );
+      expect(
+        tester.getRect(price).top - tester.getRect(name).bottom,
+        greaterThanOrEqualTo(16),
+      );
       expect(tester.widget<TextField>(price).controller?.text, '12.50');
 
-      final save = find.widgetWithText(FilledButton, 'Add reviewed items to menu');
+      final save = find.widgetWithText(
+        FilledButton,
+        'Add reviewed items to menu',
+      );
       await tester.scrollUntilVisible(save, 100, scrollable: scrollable);
       final add = find.ancestor(
         of: find.text('Add missing item'),
         matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
       );
-      expect(tester.getRect(save).top - tester.getRect(add).bottom,
-          greaterThanOrEqualTo(12));
+      expect(
+        tester.getRect(save).top - tester.getRect(add).bottom,
+        greaterThanOrEqualTo(12),
+      );
       expect(tester.takeException(), isNull);
     });
   }

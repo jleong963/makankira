@@ -77,4 +77,21 @@ void main() {
     expect(items.map((x) => x.name), ['Soup', 'Cake', 'Tea']);
     expect(items.map((x) => x.priceCents), [790, 1200, 350]);
   });
+  test('three languages in one menu retain names and optional prices', () {
+    final items = parseMenuPhotoText(
+      '鸡 饭 Nasi Ayam Chicken Rice    RM 12.50\n'
+      'Teh Tarik    RM 3.50\n'
+      '红茶    RM 10.90\n'
+      'Mushroom Soup    RM 7.90\n'
+      '白 饭 Rice',
+    );
+    expect(items.map((x) => x.name), [
+      '鸡饭 Nasi Ayam Chicken Rice',
+      'Teh Tarik',
+      '红茶',
+      'Mushroom Soup',
+      '白饭 Rice',
+    ]);
+    expect(items.map((x) => x.priceCents), [1250, 350, 1090, 790, null]);
+  });
 }

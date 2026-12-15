@@ -209,7 +209,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 isExpanded: true,
-                initialValue: ['en', 'ms', 'zh'].contains(_ocrLanguage)
+                initialValue: ['en', 'ms', 'zh', 'mixed'].contains(_ocrLanguage)
                     ? _ocrLanguage
                     : 'en',
                 decoration: InputDecoration(
@@ -222,6 +222,14 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                     child: Text('Bahasa Melayu + English'),
                   ),
                   DropdownMenuItem(value: 'zh', child: Text('中文（简体）+ English')),
+                  DropdownMenuItem(
+                    value: 'mixed',
+                    child: Text(
+                      'EN + BM + 中文（简体）',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
                 onChanged: _busy
                     ? null
