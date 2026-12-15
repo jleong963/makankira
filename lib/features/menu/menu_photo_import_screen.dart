@@ -305,6 +305,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                   border: const OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _parse,
                 icon: const Icon(Icons.list_alt),
@@ -321,6 +322,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                 tr('Review menu items', 'Semak item menu', '核对菜单餐品'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
+              const SizedBox(height: 8),
               Text(
                 tr(
                   'Blank prices are allowed, including unreadable prices. Imported prices are estimates only. Existing names will be skipped, not overwritten. Rename size variants before saving.',
@@ -328,9 +330,11 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                   '无法识别的价格可留空。导入价格仅为预估价。已有名称会跳过，不会覆盖。不同规格请先改名再保存。',
                 ),
               ),
+              const SizedBox(height: 12),
               for (final row in _rows)
                 Card(
                   key: ObjectKey(row),
+                  margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(
@@ -351,6 +355,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             IconButton(
                               onPressed: _busy
                                   ? null
@@ -363,6 +368,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 16),
                         TextField(
                           controller: row.price,
                           enabled: !_busy,
@@ -401,6 +407,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                     ),
                   ),
                 ),
+              if (_rows.isNotEmpty) const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _busy || _rows.length >= 100
                     ? null
@@ -414,6 +421,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
                   tr('Add missing item', 'Tambah item yang tiada', '添加遗漏餐品'),
                 ),
               ),
+              const SizedBox(height: 12),
               FilledButton(
                 onPressed:
                     _busy ||
