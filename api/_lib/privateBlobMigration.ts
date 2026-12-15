@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { get, put, del } from '@vercel/blob';
 import { query, queryOne, batchWrite, execute } from './db.js';
 import { privateBlobOptions, readStoredFile } from './files.js';
+import { HttpError } from './http.js';
 
 const digest = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const isPublic = (url: string) => /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\//i.test(url);
@@ -44,7 +45,7 @@ async function actualStore(): Promise<MigrationStore> {
   };
 }
 
-export async function runPrivateBlobMigration(mode: string, storage?: MigrationStore, maxCopies = Number.POSITIVE_INFINITY) {
+export async function runPrivateBlobMigration(mode: string, storage?: MigrationStore, maxCopies = Number.POSITIVE_INFINITY, skipUnavailable = false) {
   if (!['--inventory','--copy','--retire'].includes(mode)) throw new Error('Unknown mode');
   const rows = await query('SELECT * FROM uploaded_files');
   const legacy = rows.filter(r => isPublic(String(r.blob_url)));
@@ -56,11 +57,24 @@ export async function runPrivateBlobMigration(mode: string, storage?: MigrationS
   const store = storage ?? await actualStore();
   if (mode === '--copy') {
     let copied = 0;
-    for (const row of legacy.slice(0, maxCopies)) {
+    let unavailable = 0;
+    for (const row of legacy) {
+      if (copied >= maxCopies) break;
       const id = String(row.id);
       if (!/^file_[a-z0-9]+$/i.test(id)) throw new Error('Unexpected file ID; review separately');
       const old = String(row.blob_url);
-      const data = await store.read(row);
+      let data: Buffer;
+      try {
+        data = await store.read(row);
+      } catch (error) {
+        // Preserve the original reference for later recovery. Only an explicit
+        // unreachable-source result can be skipped; all other errors stop.
+        if (skipUnavailable && error instanceof HttpError && error.status === 404) {
+          unavailable++;
+          continue;
+        }
+        throw error;
+      }
       const sha = digest(data);
       const pathname = 'legacy-migration/' + id + '-' + sha;
       // A deterministic path permits retry if upload succeeded but DB update failed.
@@ -77,7 +91,7 @@ export async function runPrivateBlobMigration(mode: string, storage?: MigrationS
       if (results[0]?.rowsAffected !== 1) throw new Error('Concurrent file update; original retained');
       copied++;
     }
-    const result = {copied, originalsRetained: copied, remaining: legacy.length - copied};
+    const result = {copied, originalsRetained: copied, remaining: legacy.length - copied, ...(skipUnavailable ? { unavailable } : {})};
     console.log(JSON.stringify(result));
     return result;
   }

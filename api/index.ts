@@ -549,7 +549,7 @@ const routes: Route[] = [
       throw new HttpError(404, 'not_found', 'Private-copy window closed');
     }
     try {
-      sendJson(res, 200, await runPrivateBlobMigration('--copy', undefined, 1));
+      sendJson(res, 200, await runPrivateBlobMigration('--copy', undefined, 1, true));
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) {
         throw new HttpError(409, 'legacy_source_unavailable', 'Legacy source unavailable; original reference retained');

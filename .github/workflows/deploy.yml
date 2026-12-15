@@ -185,7 +185,7 @@ jobs:
       ${{ always() && github.ref == 'refs/heads/master' &&
       ((github.event_name == 'workflow_dispatch' && needs.deploy.result == 'skipped') ||
        (github.event_name == 'push' && needs.deploy.result == 'success' &&
-        startsWith(github.event.head_commit.message, 'Complete private blob copy with runtime OIDC'))) }}
+        startsWith(github.event.head_commit.message, 'Copy accessible legacy files without dropping unavailable references'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -229,13 +229,14 @@ jobs:
             });
             if (!response.ok) throw new Error('Private copy stopped with HTTP ' + response.status + '; originals retained');
             const result = await response.json();
-            if (![result.copied,result.originalsRetained,result.remaining].every(Number.isSafeInteger) ||
-                result.copied < 0 || result.copied > 1 || result.originalsRetained !== result.copied || result.remaining < 0) {
+            if (![result.copied,result.originalsRetained,result.remaining,result.unavailable].every(Number.isSafeInteger) ||
+                result.copied < 0 || result.copied > 1 || result.originalsRetained !== result.copied || result.remaining < 0 || result.unavailable < 0 || result.unavailable > result.remaining) {
               throw new Error('Unexpected migration counters; stop for review');
             }
             total += result.copied;
             console.log(JSON.stringify(result));
-            if (result.remaining === 0) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total})); process.exit(0); }
+            if (result.remaining === 0) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total,unavailableReferences:0})); process.exit(0); }
+            if (result.copied === 0 && result.remaining === result.unavailable) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total,unavailableReferences:result.unavailable})); process.exit(0); }
             if (result.copied !== 1) throw new Error('No copy progress');
           }
           throw new Error('Copy limit reached; originals retained; review inventory before retry');

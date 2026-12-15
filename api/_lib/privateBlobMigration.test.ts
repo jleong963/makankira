@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs';
 import { setupTestDb } from './testdb.js';
 import { db, queryOne, execute } from './db.js';
 import { upsertUser } from './auth.js';
+import { HttpError } from './http.js';
 import { runPrivateBlobMigration } from '../../scripts/migrate-private-blobs.js';
 
 test('verified private migration preserves file IDs and defers old-object retirement', async () => {
@@ -71,5 +72,27 @@ test('runtime batch copies at most one legacy file per invocation and keeps orig
     assert.deepEqual(await runPrivateBlobMigration('--copy',store,1),{copied:1,originalsRetained:1,remaining:0});
     assert.deepEqual(await runPrivateBlobMigration('--copy',store,1),{copied:0,originalsRetained:0,remaining:0});
     assert.equal(objects.size,4);
+  } finally {db().close();rmSync(file,{force:true});}
+});
+
+test('unavailable legacy sources are preserved while accessible ones are copied and counted', async () => {
+  const file=await setupTestDb();
+  try {
+    const user=await upsertUser({provider:'google',providerUserId:'migration-unavailable-fixture'});
+    const missing='https://fixture.public.blob.vercel-storage.com/missing';
+    const good='https://fixture.public.blob.vercel-storage.com/available';
+    const objects=new Map<string,Buffer>([[good,Buffer.from('synthetic')],]);
+    for(const [id,url] of [['file_missing',missing],['file_available',good]]) {
+      await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES (?,?,'duitnow_qr',?)",[id!,String(user.id),url!]);
+    }
+    const store={
+      async read(row:{[key:string]:unknown}){const data=objects.get(String(row.blob_url));if(!data)throw new HttpError(404,'not_found','Unavailable');return data;},
+      async copy(pathname:string,data:Buffer){const url='https://fixture.private.blob.vercel-storage.com/'+pathname;objects.set(url,data);return {url,pathname,bytes:data};},
+      async retire(){assert.fail('copy may never retire originals');}
+    };
+    assert.deepEqual(await runPrivateBlobMigration('--copy',store,1,true),{copied:1, originalsRetained:1,remaining:1,unavailable:1});
+    assert.deepEqual(await runPrivateBlobMigration('--copy',store,1,true),{copied:0,originalsRetained:0,remaining:1,unavailable:1});
+    assert.equal((await queryOne("SELECT blob_url FROM uploaded_files WHERE id='file_missing'"))?.blob_url,missing);
+    assert.ok(objects.has(good));
   } finally {db().close();rmSync(file,{force:true});}
 });
