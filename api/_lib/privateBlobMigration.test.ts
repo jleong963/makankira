@@ -51,3 +51,25 @@ test('verified private migration preserves file IDs and defers old-object retire
     assert.equal(retired,1);
   } finally { db().close(); rmSync(file,{force:true}); }
 });
+
+test('runtime batch copies at most one legacy file per invocation and keeps originals',async()=>{
+  const file=await setupTestDb();
+  try {
+    const user=await upsertUser({provider:'google',providerUserId:'migration-batch-fixture'});
+    const objects=new Map<string,Buffer>();
+    for(const id of ['file_batchone','file_batchtwo']){
+      const url='https://fixture.public.blob.vercel-storage.com/'+id;
+      objects.set(url,Buffer.from(id));
+      await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES (?,?,'duitnow_qr',?)",[id,String(user.id),url]);
+    }
+    const store={
+      async read(row:{[key:string]:unknown}){const data=objects.get(String(row.blob_url));if(!data)throw new Error('missing');return data;},
+      async copy(pathname:string,data:Buffer){const url='https://fixture.private.blob.vercel-storage.com/'+pathname;objects.set(url,data);return {url,pathname,bytes:data};},
+      async retire(){assert.fail('copy may never retire originals');}
+    };
+    assert.deepEqual(await runPrivateBlobMigration('--copy',store,1),{copied:1,originalsRetained:1,remaining:1});
+    assert.deepEqual(await runPrivateBlobMigration('--copy',store,1),{copied:1,originalsRetained:1,remaining:0});
+    assert.deepEqual(await runPrivateBlobMigration('--copy',store,1),{copied:0,originalsRetained:0,remaining:0});
+    assert.equal(objects.size,4);
+  } finally {db().close();rmSync(file,{force:true});}
+});

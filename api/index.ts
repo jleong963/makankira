@@ -8,6 +8,9 @@
  */
 
 import { buffer } from 'node:stream/consumers';
+import { timingSafeEqual } from 'node:crypto';
+import { isProduction } from './_lib/env.js';
+import { runPrivateBlobMigration } from './_lib/privateBlobMigration.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { Row } from '@libsql/client';
 import { withErrors, assertSameOrigin, bodyObject, requireString, sendJson, HttpError } from './_lib/http.js';
@@ -529,6 +532,30 @@ const routes: Route[] = [
     const user = await requireUser(req);
     await deleteFile(String(user.id), p.id!);
     sendJson(res, 200, { ok: true });
+  }),
+
+  // Time-limited, system-authenticated copy-only operation. No user-supplied
+  // targets or mode; each call copies at most one file and retains the original.
+  // The short deadline prevents a persistent migration endpoint.
+  route('POST', 'cron/private-blob-copy', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    const auth = req.headers.authorization;
+    const expected = secret ? Buffer.from('Bearer ' + secret) : null;
+    const actual = typeof auth === 'string' ? Buffer.from(auth) : null;
+    if (!expected || !actual || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      throw new HttpError(401, 'unauthorized', 'Invalid cron secret');
+    }
+    if (!isProduction() || Date.now() >= Date.parse('2026-12-16T16:00:00Z')) {
+      throw new HttpError(404, 'not_found', 'Private-copy window closed');
+    }
+    try {
+      sendJson(res, 200, await runPrivateBlobMigration('--copy', undefined, 1));
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) {
+        throw new HttpError(409, 'legacy_source_unavailable', 'Legacy source unavailable; original reference retained');
+      }
+      throw new HttpError(502, 'private_copy_failed', 'Verified private copy stopped; original retained');
+    }
   }),
 
   // cron (CRON_SECRET, not a user session)
