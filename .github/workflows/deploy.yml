@@ -9,6 +9,14 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      private_blob_migration:
+        description: 'Manual private storage inventory or verified copy (never retires originals)'
+        type: choice
+        required: true
+        default: inventory
+        options: [inventory, copy]
 
 permissions:
   contents: read
@@ -167,4 +175,62 @@ jobs:
             throw new Error('Expected an active 15-minute order-reminders schedule in production');
           }
           console.log('Verified active production order-reminders schedule (POST verified in the prebuilt configuration).');
+          NODE
+
+  private-blob-migration:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_PROFILE: production
+      RUN_PRODUCTION_SECURITY_SMOKE: 'YES'
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+      VERCEL_ORG_ID: team_0FnRpQeX2a7b2XmuuipEpY6L
+      VERCEL_PROJECT_ID: prj_F7LYl660kPQZR4mV7xzi76W3PjKG
+      MIGRATION_MODE: ${{ inputs.private_blob_migration }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Verify live production with synthetic accounts and files
+        run: node --import tsx scripts/security-production-smoke.ts
+      - name: Inventory legacy references without exposing file metadata
+        run: node --import tsx scripts/migrate-private-blobs.ts --inventory
+      - name: Install Vercel CLI
+        if: inputs.private_blob_migration == 'copy'
+        run: npm i -g vercel@69.1.0
+      - name: Authenticate Vercel CLI with GitHub OIDC
+        if: inputs.private_blob_migration == 'copy'
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a
+        with:
+          team: ${{ env.VERCEL_ORG_ID }}
+      - name: Copy and verify legacy files (retain originals)
+        if: inputs.private_blob_migration == 'copy'
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/makan-private-migration.env"' EXIT
+          vercel pull --yes --environment=production
+          vercel env pull "$RUNNER_TEMP/makan-private-migration.env" --environment=production --yes
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          import { parse } from 'dotenv';
+          const pulled = parse(readFileSync(process.env.RUNNER_TEMP + '/makan-private-migration.env'));
+          const storeId = pulled.PRIVATE_BLOB_STORE_ID;
+          const token = pulled.VERCEL_OIDC_TOKEN;
+          if (!storeId || !token) throw new Error('Production Blob OIDC unavailable; no originals changed');
+          const result = spawnSync(process.execPath, ['--import','tsx','scripts/migrate-private-blobs.ts','--copy'], {
+            env: {...process.env, PRIVATE_BLOB_STORE_ID:storeId, VERCEL_OIDC_TOKEN:token}, stdio:'inherit'
+          });
+          if (result.status !== 0) process.exit(1);
           NODE

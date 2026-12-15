@@ -17,6 +17,7 @@ import {
   createSessionToken,
   setSessionCookie,
   clearSessionCookie,
+  revokeSession,
   getSessionUser,
   requireUser,
 } from './_lib/auth.js';
@@ -73,7 +74,7 @@ import { orderedItems, parseReceipt, applyReceipt } from './_lib/receipt.js';
 import { runCalculation } from './_lib/calculate.js';
 import { listResults, getMyResult, overrideResult, markPaid, markPending, listEvents } from './_lib/payments.js';
 import { buildRequests, buildRequest } from './_lib/paymentRequests.js';
-import { uploadFile, getFile, deleteFile, listMenuImages } from './_lib/files.js';
+import { uploadFile, getFile, getReadableFile, readStoredFile, safeInlineType, contentUrl, deleteFile, listMenuImages } from './_lib/files.js';
 import { addSubscription, removeSubscription } from './_lib/push.js';
 import { sendReminders, markReminderSent } from './_lib/reminders.js';
 import {
@@ -140,7 +141,8 @@ const routes: Route[] = [
     setSessionCookie(res, await createSessionToken(String(user.id)));
     sendJson(res, 200, { user: toUser(user) });
   }),
-  route('POST', 'auth/logout', async (_req, res) => {
+  route('POST', 'auth/logout', async (req, res) => {
+    await revokeSession(req);
     clearSessionCookie(res);
     sendJson(res, 200, { ok: true });
   }),
@@ -503,11 +505,25 @@ const routes: Route[] = [
     const data = await readBody(req);
     if (data.length === 0) throw new HttpError(400, 'empty_file', 'No file data received');
     const file = await uploadFile({ userId: String(user.id), mealId, fileKind, filename, contentType, data });
-    sendJson(res, 201, { id: file.id, url: file.blob_url, file: toUploadedFile(file) });
+    sendJson(res, 201, { id: file.id, url: contentUrl(String(file.id)), file: toUploadedFile(file) });
   }),
   route('GET', 'files/:id', async (req, res, p) => {
     const user = await requireUser(req);
     sendJson(res, 200, { file: toUploadedFile(await getFile(String(user.id), p.id!)) });
+  }),
+  route('GET', 'files/:id/content', async (req, res, p) => {
+    const user = await requireUser(req);
+    const file = await getReadableFile(String(user.id), p.id!);
+    const data = await readStoredFile(file);
+    const inline = safeInlineType(file, data);
+    if (['menu_image', 'duitnow_qr'].includes(String(file.file_kind)) && !inline) {
+      throw new HttpError(415, 'invalid_file_type', 'Invalid image');
+    }
+    res.setHeader('Content-Type', inline ?? 'application/octet-stream');
+    res.setHeader('Content-Disposition', inline ? 'inline' : 'attachment');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.status(200).send(data);
   }),
   route('DELETE', 'files/:id', async (req, res, p) => {
     const user = await requireUser(req);
@@ -528,6 +544,7 @@ const routes: Route[] = [
 
 export default withErrors(async (req, res) => {
   // The path is delivered by the vercel.json rewrite as ?__path=<rest>.
+  res.setHeader('Cache-Control', 'private, no-store');
   const raw = req.query.__path;
   const rel = Array.isArray(raw) ? raw.join('/') : typeof raw === 'string' ? raw : '';
   const seg = rel.split('/').filter(Boolean);

@@ -51,7 +51,7 @@ class _MenuImageViewerState extends State<_MenuImageViewer> {
               maxScale: 5,
               child: Center(
                 child: Image.network(
-                  widget.urls[i],
+                  Uri.base.resolve(widget.urls[i]).toString(),
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) =>
                       const Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48),
@@ -121,7 +121,7 @@ class MenuImageThumb extends StatelessWidget {
               child: GestureDetector(
                 onTap: onTap,
                 child: Image.network(
-                  url,
+                  Uri.base.resolve(url).toString(),
                   fit: BoxFit.cover,
                   loadingBuilder: (_, child, progress) => progress == null
                       ? child

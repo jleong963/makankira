@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../api/models.dart';
+import '../../api/api_client.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/browser.dart';
 import '../../shared/formatters.dart';
@@ -379,7 +380,18 @@ class _MyPaymentSection extends ConsumerWidget {
                           children: [
                             Icon(Icons.account_balance_wallet_outlined, size: 18, color: scheme.onSurfaceVariant),
                             const SizedBox(width: 10),
-                            Expanded(child: Text(_methodLine(m))),
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(_methodLine(m)),
+                                if (m.methodType == 'duitnow_qr' && m.qrImageFileId != null)
+                                  Image.network(
+                                    ref.read(apiClientProvider).fileUri('/files/${Uri.encodeComponent(m.qrImageFileId!)}/content').toString(),
+                                    width: 200, height: 200, fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+                                  ),
+                              ],
+                            )),
                           ],
                         ),
                       )),

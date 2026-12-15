@@ -1,3 +1,4 @@
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/api_client.dart';
 import '../../api/models.dart';
@@ -26,6 +27,8 @@ class AuthController extends AsyncNotifier<AppUser?> {
   Future<void> signOut() async {
     Gis.signOut(); // clear GIS auto-select so the next sign-in shows the chooser
     await ref.read(apiClientProvider).postJson('/auth/logout');
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     state = const AsyncData(null);
   }
 
@@ -33,6 +36,8 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// the session is no longer valid (HTTP 401), so the auth gate shows the
   /// login page; the user is returned to their page after signing in again.
   void markSignedOut() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     state = const AsyncData(null);
   }
 

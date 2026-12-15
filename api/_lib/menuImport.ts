@@ -8,6 +8,7 @@ import type { Row, InStatement } from '@libsql/client';
 import ExcelJS from 'exceljs';
 import { query, queryOne, batchWrite } from './db.js';
 import { newId } from './ids.js';
+import { readStoredFile } from './files.js';
 import { HttpError } from './http.js';
 
 export interface ParsedMenuItem {
@@ -66,12 +67,10 @@ export async function parseMenuWorkbook(data: Buffer): Promise<ParsedMenuItem[]>
 }
 
 export async function importFromExcel(mealId: string, fileId: string): Promise<Row[]> {
-  const file = await queryOne('SELECT blob_url FROM uploaded_files WHERE id = ?', [fileId]);
+  const file = await queryOne("SELECT uf.* FROM uploaded_files uf JOIN meal_sessions ms ON ms.id = uf.meal_session_id WHERE uf.id = ? AND uf.meal_session_id = ? AND uf.owner_user_id = ms.owner_user_id AND uf.file_kind = 'menu_excel'", [fileId, mealId]);
   if (!file) throw new HttpError(404, 'not_found', 'Uploaded file not found');
 
-  const resp = await fetch(String(file.blob_url));
-  if (!resp.ok) throw new HttpError(400, 'download_failed', 'Could not download the uploaded file');
-  const items = await parseMenuWorkbook(Buffer.from(await resp.arrayBuffer()));
+  const items = await parseMenuWorkbook(await readStoredFile(file));
   if (items.length === 0) throw new HttpError(400, 'empty_import', 'No menu rows found in the file');
 
   const stmts: InStatement[] = items.map((it, idx) => ({

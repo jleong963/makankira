@@ -28,7 +28,7 @@ const PAYMENT: Record<Locale, PaymentLabels> = {
     discount: 'Discount',
     companyClaim: 'Company claim subsidy',
     transferTo: 'Please transfer to:',
-    scanQr: 'Or scan the DuitNow QR:',
+    scanQr: 'Sign in to MakanKira to view the DuitNow QR (ask the organizer for an invitation if you have not joined):',
     reference: 'Reference',
   },
   zh: {
@@ -39,7 +39,7 @@ const PAYMENT: Record<Locale, PaymentLabels> = {
     discount: '折扣',
     companyClaim: '公司报销',
     transferTo: '请转账至：',
-    scanQr: '或扫描 DuitNow QR：',
+    scanQr: '请登录 MakanKira 查看 DuitNow QR（如尚未加入，请向组织者索取邀请）：',
     reference: '参考编号',
   },
   ms: {
@@ -50,7 +50,7 @@ const PAYMENT: Record<Locale, PaymentLabels> = {
     discount: 'Diskaun',
     companyClaim: 'Subsidi tuntutan syarikat',
     transferTo: 'Sila pindahkan ke:',
-    scanQr: 'Atau imbas DuitNow QR:',
+    scanQr: 'Log masuk ke MakanKira untuk melihat DuitNow QR (minta jemputan penganjur jika belum menyertai):',
     reference: 'Rujukan',
   },
 };

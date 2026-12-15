@@ -98,9 +98,29 @@ export async function listMethods(s: Scope): Promise<Row[]> {
   return query(`SELECT * FROM ${s.table} WHERE ${s.col} = ? ORDER BY sort_order, created_at`, [s.owner]);
 }
 
+async function scopeUser(s: Scope): Promise<string> {
+  if (s.table === 'user_payment_methods') return s.owner;
+  const meal = await queryOne('SELECT owner_user_id FROM meal_sessions WHERE id = ?', [s.owner]);
+  if (!meal) throw new HttpError(404, 'not_found', 'Meal not found');
+  return String(meal.owner_user_id);
+}
+
+async function assertQrReference(s: Scope, type: string, fileId: string | null): Promise<void> {
+  if (!fileId) return;
+  if (type !== 'duitnow_qr') throw new HttpError(400, 'invalid_method', 'QR image requires a DuitNow QR method');
+  const owner = await scopeUser(s);
+  const meal = s.table === 'payment_methods' ? s.owner : null;
+  const file = await queryOne(
+    "SELECT id FROM uploaded_files WHERE id = ? AND owner_user_id = ? AND file_kind = 'duitnow_qr' AND (meal_session_id IS NULL OR meal_session_id = ?)",
+    [fileId, owner, meal],
+  );
+  if (!file) throw new HttpError(404, 'not_found', 'QR image not found');
+}
+
 export async function addMethod(s: Scope, input: Input): Promise<Row> {
   const m = normalize(input);
   assertKeyField(m);
+  await assertQrReference(s, m.methodType, m.qrImageFileId);
   const id = newId(s.idPrefix);
   const stmts: InStatement[] = [];
   if (m.isDefault) {
@@ -118,6 +138,13 @@ export async function updateMethod(s: Scope, id: string, input: Input): Promise<
   const existing = await queryOne(`SELECT * FROM ${s.table} WHERE id = ? AND ${s.col} = ?`, [id, s.owner]);
   if (!existing) throw new HttpError(404, 'not_found', 'Payment method not found');
 
+  const merged = normalize({
+    methodType: existing.method_type, accountName: existing.account_name, bankName: existing.bank_name,
+    accountNumber: existing.account_number, duitNowId: existing.duitnow_id,
+    qrImageFileId: existing.qr_image_file_id, instructions: existing.instructions, ...input,
+  });
+  assertKeyField(merged);
+  await assertQrReference(s, merged.methodType, merged.qrImageFileId);
   const sets: string[] = [];
   const args: (string | number | null)[] = [];
   const field = (key: string, col: string): void => {
@@ -158,7 +185,7 @@ export async function updateMethod(s: Scope, id: string, input: Input): Promise<
   // If the QR image was swapped for a new one, drop the old blob if now orphaned.
   if ('qrImageFileId' in input) {
     const oldFileId = existing.qr_image_file_id as string | null;
-    if (oldFileId && oldFileId !== asStr(input.qrImageFileId)) await cleanupQrFile(oldFileId);
+    if (oldFileId && oldFileId !== asStr(input.qrImageFileId)) await cleanupQrFile(oldFileId, await scopeUser(s));
   }
   return (await queryOne(`SELECT * FROM ${s.table} WHERE id = ?`, [id]))!;
 }
@@ -171,9 +198,11 @@ export async function updateMethod(s: Scope, id: string, input: Input): Promise<
  * across a default and several sessions; reference-count before deleting.
  * Best-effort: file cleanup must never block the method change.
  */
-export async function cleanupQrFile(fileId: string | null): Promise<void> {
+export async function cleanupQrFile(fileId: string | null, ownerUserId: string): Promise<void> {
   if (!fileId) return;
   try {
+    const owned = await queryOne("SELECT id FROM uploaded_files WHERE id = ? AND owner_user_id = ? AND file_kind = 'duitnow_qr'", [fileId, ownerUserId]);
+    if (!owned) return;
     const inUser = await queryOne('SELECT 1 FROM user_payment_methods WHERE qr_image_file_id = ? LIMIT 1', [fileId]);
     const inMeal = await queryOne('SELECT 1 FROM payment_methods WHERE qr_image_file_id = ? LIMIT 1', [fileId]);
     if (!inUser && !inMeal) await deleteFileById(fileId);
@@ -187,7 +216,7 @@ export async function deleteMethod(s: Scope, id: string): Promise<void> {
   if (!existing) throw new HttpError(404, 'not_found', 'Payment method not found');
   await query(`DELETE FROM ${s.table} WHERE id = ?`, [id]);
   // Now that the row is gone, drop the QR blob if it was the last reference.
-  await cleanupQrFile(existing.qr_image_file_id as string | null);
+  await cleanupQrFile(existing.qr_image_file_id as string | null, await scopeUser(s));
 }
 
 /**
@@ -196,7 +225,16 @@ export async function deleteMethod(s: Scope, id: string): Promise<void> {
  */
 export async function prefillSessionMethods(mealId: string, userId: string): Promise<InStatement[]> {
   const defaults = await listMethods(userScope(userId));
-  return defaults.map((d) => ({
+  const valid: Row[] = [];
+  for (const d of defaults) {
+    try {
+      await assertQrReference(userScope(userId), String(d.method_type), d.qr_image_file_id as string | null);
+      valid.push(d);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+    }
+  }
+  return valid.map((d) => ({
     sql: `INSERT INTO payment_methods (id, meal_session_id, ${INSERT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       newId('pm'),

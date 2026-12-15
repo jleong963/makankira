@@ -311,3 +311,47 @@ For the full list of secrets and how to obtain each one, see `config/secrets.loc
 ## License
 
 [MIT](LICENSE) © 2026 James Leong
+
+### Private uploads and migration (security hardening)
+
+All new uploaded files require a **private** Vercel Blob store. The browser
+receives only a stable MakanKira `/api/files/<id>/content` URL, not a storage
+URL. Owners can view their files; joined participants can view menu photos and
+organizer-owned QR images associated with their meal. Leaving a meal revokes
+that access. Payment-request messages link to the signed-in meal view; someone
+who has not joined must obtain an invitation from the organizer first.
+`APP_PUBLIC_URL` may override the canonical application URL for generated links.
+
+Production rollout:
+1. Create a separate private Blob store on the existing Vercel plan and connect
+   it to the MakanKira project without replacing the legacy store credentials.
+   Configure `PRIVATE_BLOB_STORE_ID` for the production project and enable its
+   runtime OIDC authorization. Local operators may instead use a separate
+   `PRIVATE_BLOB_READ_WRITE_TOKEN` (never a public-store token). New uploads
+   fail closed if private storage is unavailable.
+2. Apply the database migrations (the normal production workflow runs these),
+   then deploy. Test an organizer upload, participant image/QR viewing, outsider
+   rejection, logout replay, and signed-out direct private Blob access using
+   synthetic files. Verify existing meal data is still accessible.
+3. With correct Turso credentials and access to **both** stores, run
+   `node --import tsx scripts/migrate-private-blobs.ts --inventory`; it reports
+   counts only. Check the old store inventory too: unreferenced public objects
+   (including prior orphan uploads) require separate review. Estimate temporary
+   copy usage against the existing Hobby quota.
+4. Run the same command with `--copy` after reviewing the inventory. It copies
+   each referenced public object to a deterministic private path, verifies
+   SHA-256 on the stored bytes, and switches the DB pointer without changing
+   file IDs. Original objects stay untouched. Repeat safely after a failure;
+   do not report legacy links secured yet.
+5. Verify organizer/member access and the private copies in production. Only
+   after explicit retirement approval, run with `--retire`. For OIDC set
+   `LEGACY_BLOB_STORE_ID`; for local token authentication use the old
+   `BLOB_READ_WRITE_TOKEN`. The script rechecks each private copy, ensures the
+   old URL is not referenced, then removes it and verifies denial of direct
+   access. Investigate unreferenced old objects and cache propagation separately.
+   Do not delete the old store until all wanted content is verified and the
+   remaining inventory has been reviewed.
+
+Existing cookies remain valid until expiration or logout; logout records a
+hashed token fingerprint (never the raw token) until its normal expiry. New
+sessions carry unique identifiers, so logout doesn't revoke a different device.

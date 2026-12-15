@@ -121,7 +121,7 @@ class _MethodEditorSheetState extends ConsumerState<MethodEditorSheet> {
       'accountNumber': _t(_accountNumber),
       'duitNowId': _t(_duitNowId),
       'instructions': _t(_instructions),
-      'qrImageFileId': _qrFileId,
+      'qrImageFileId': _type == 'duitnow_qr' ? _qrFileId : null,
       'isDefault': widget.showDefault ? _isDefault : false,
     };
     try {

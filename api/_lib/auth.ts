@@ -13,7 +13,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { Row } from '@libsql/client';
 import { SignJWT, jwtVerify, createRemoteJWKSet } from 'jose';
 import { env, isProduction } from './env.js';
-import { queryOne } from './db.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { queryOne, batchWrite } from './db.js';
 import { newId } from './ids.js';
 import { HttpError } from './http.js';
 
@@ -33,18 +34,41 @@ function cookieName(): string {
 export async function createSessionToken(userId: string): Promise<string> {
   return new SignJWT({ uid: userId })
     .setProtectedHeader({ alg: 'HS256' })
+    .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(sessionSecret());
 }
 
-export async function verifySessionToken(token: string): Promise<string | null> {
+async function verifiedSession(token: string): Promise<{ uid: string; expires: number } | null> {
   try {
-    const { payload } = await jwtVerify(token, sessionSecret());
-    return typeof payload.uid === 'string' ? payload.uid : null;
+    const { payload } = await jwtVerify(token, sessionSecret(), { algorithms: ['HS256'], requiredClaims: ['exp', 'uid'] });
+    return typeof payload.uid === 'string' && typeof payload.exp === 'number'
+      ? { uid: payload.uid, expires: payload.exp } : null;
   } catch {
     return null;
   }
+}
+
+export async function verifySessionToken(token: string): Promise<string | null> {
+  return (await verifiedSession(token))?.uid ?? null;
+}
+
+// Hash the decoded, verified signature (not the raw JWT spelling) so alternate
+// base64url representations of a signature cannot bypass logout revocation.
+function sessionFingerprint(token: string): string {
+  return createHash('sha256').update(Buffer.from(token.split('.')[2]!, 'base64url')).digest('hex');
+}
+
+export async function revokeSession(req: VercelRequest): Promise<void> {
+  const token = req.cookies?.[cookieName()];
+  if (!token) return;
+  const session = await verifiedSession(token);
+  if (!session) return;
+  await batchWrite([
+    { sql: 'DELETE FROM revoked_sessions WHERE expires_at <= ?', args: [Math.floor(Date.now() / 1000)] },
+    { sql: 'INSERT OR IGNORE INTO revoked_sessions (fingerprint, expires_at) VALUES (?, ?)', args: [sessionFingerprint(token), session.expires] },
+  ]);
 }
 
 export function buildSessionCookie(token: string): string {
@@ -143,7 +167,7 @@ export async function getSessionUser(req: VercelRequest): Promise<Row | null> {
   if (!token) return null;
   const uid = await verifySessionToken(token);
   if (!uid) return null;
-  return queryOne('SELECT * FROM users WHERE id = ?', [uid]);
+  return queryOne('SELECT * FROM users WHERE id = ? AND NOT EXISTS (SELECT 1 FROM revoked_sessions WHERE fingerprint = ?)', [uid, sessionFingerprint(token)]);
 }
 
 export async function requireUser(req: VercelRequest): Promise<Row> {
