@@ -6,6 +6,7 @@ import {
   verifySessionToken,
   buildSessionCookie,
   buildClearCookie,
+  setSessionCookie, clearSessionCookie,
 } from './auth.js';
 import { toUser } from './serializers.js';
 
@@ -61,4 +62,26 @@ test('toUser maps fields and never leaks provider_user_id', () => {
   assert.equal(dto.photoUrl, null);
   assert.equal('providerUserId' in dto, false);
   assert.equal('provider_user_id' in dto, false);
+});
+
+test('hosted production always uses Secure host-only session cookie, even without APP_PROFILE', () => {
+  const oldProfile=process.env.APP_PROFILE;
+  const oldVercel=process.env.VERCEL_ENV;
+  try {
+    delete process.env.APP_PROFILE;
+    process.env.VERCEL_ENV='production';
+    assert.match(buildSessionCookie('fixture'),/^__Host-mk_session=fixture;/);
+    assert.match(buildSessionCookie('fixture'),/Secure/);
+    process.env.APP_PROFILE='local';
+    assert.match(buildSessionCookie('fixture'),/^__Host-mk_session=fixture;/);
+    let header: string | string[] = '';
+    const res = {setHeader(_key:string, value:string|string[]) { header=value; }} as unknown as import('@vercel/node').VercelResponse;
+    setSessionCookie(res, 'fixture');
+    assert.deepEqual(header, [buildSessionCookie('fixture'), 'mk_session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0']);
+    clearSessionCookie(res);
+    assert.deepEqual(header, [buildClearCookie(), 'mk_session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0']);
+  } finally {
+    if(oldProfile===undefined) delete process.env.APP_PROFILE; else process.env.APP_PROFILE=oldProfile;
+    if(oldVercel===undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV=oldVercel;
+  }
 });

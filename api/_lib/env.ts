@@ -22,6 +22,9 @@ export function envOptional(name: string): string | undefined {
 }
 
 export function activeProfile(): 'local' | 'staging' | 'production' {
+  // Vercel sets VERCEL_ENV at runtime; APP_PROFILE is often build-only.
+  // Never let a missing or stale custom variable downgrade production cookies.
+  if (process.env.VERCEL_ENV === 'production') return 'production';
   const p = process.env.APP_PROFILE ?? 'local';
   return p === 'production' || p === 'staging' ? p : 'local';
 }

@@ -31,6 +31,7 @@ process.env.VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:reminders@makan
 // Runtime values the deployed API needs. Public IDs are included so the server
 // can verify tokens; the truly-secret ones are the bulk of the list.
 const RUNTIME_VARS = [
+  'APP_PROFILE',
   'TURSO_DATABASE_URL',
   'TURSO_AUTH_TOKEN',
   'GOOGLE_OAUTH_CLIENT_ID',

@@ -178,7 +178,14 @@ jobs:
           NODE
 
   private-blob-migration:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    needs: deploy
+    # Explicit one-time continuation on the approved corrective release.
+    # Manual dispatch remains available for recovery; no retirement is possible.
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'workflow_dispatch' && needs.deploy.result == 'skipped') ||
+       (github.event_name == 'push' && needs.deploy.result == 'success' &&
+        startsWith(github.event.head_commit.message, 'Fix production session profile and migrate private files'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -191,7 +198,7 @@ jobs:
       SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
       VERCEL_ORG_ID: team_0FnRpQeX2a7b2XmuuipEpY6L
       VERCEL_PROJECT_ID: prj_F7LYl660kPQZR4mV7xzi76W3PjKG
-      MIGRATION_MODE: ${{ inputs.private_blob_migration }}
+      MIGRATION_MODE: ${{ github.event_name == 'push' && 'copy' || inputs.private_blob_migration }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -206,15 +213,15 @@ jobs:
       - name: Inventory legacy references without exposing file metadata
         run: node --import tsx scripts/migrate-private-blobs.ts --inventory
       - name: Install Vercel CLI
-        if: inputs.private_blob_migration == 'copy'
+        if: env.MIGRATION_MODE == 'copy'
         run: npm i -g vercel@69.1.0
       - name: Authenticate Vercel CLI with GitHub OIDC
-        if: inputs.private_blob_migration == 'copy'
+        if: env.MIGRATION_MODE == 'copy'
         uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a
         with:
           team: ${{ env.VERCEL_ORG_ID }}
       - name: Copy and verify legacy files (retain originals)
-        if: inputs.private_blob_migration == 'copy'
+        if: env.MIGRATION_MODE == 'copy'
         run: |
           set -euo pipefail
           umask 077

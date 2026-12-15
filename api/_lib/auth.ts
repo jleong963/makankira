@@ -90,11 +90,18 @@ export function buildClearCookie(): string {
 }
 
 export function setSessionCookie(res: VercelResponse, token: string): void {
-  res.setHeader('Set-Cookie', buildSessionCookie(token));
+  const cookie = buildSessionCookie(token);
+  // Retire the older unprefixed browser cookie when the hosted profile upgrades.
+  res.setHeader('Set-Cookie', isProduction()
+    ? [cookie, 'mk_session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0']
+    : cookie);
 }
 
 export function clearSessionCookie(res: VercelResponse): void {
-  res.setHeader('Set-Cookie', buildClearCookie());
+  const cookie = buildClearCookie();
+  res.setHeader('Set-Cookie', isProduction()
+    ? [cookie, 'mk_session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0']
+    : cookie);
 }
 
 // ---- Provider verification -----------------------------------------------
