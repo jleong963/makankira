@@ -259,7 +259,8 @@
   }
   async function recognizeMenu(blob,locale){
     if(blob.size>15*1024*1024)throw new Error('Menu image exceeds 15 MB');
-    const t=await load(), lang=locale==='zh'?['chi_sim','eng']:locale==='ms'?['eng','msa']:['eng'];
+    const t=await load(), lang=locale==='mixed'?['eng','msa','chi_sim']:
+      locale==='zh'?['chi_sim','eng']:locale==='ms'?['eng','msa']:['eng'];
     let worker;
     try {
       worker=await t.createWorker(lang,1,{workerPath:base+'worker.min.js',corePath:base+'core',langPath:base+'lang',gzip:true,workerBlobURL:false});

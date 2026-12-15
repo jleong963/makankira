@@ -28,6 +28,34 @@ try{
   const external=[];
   page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith(origin+'/'))external.push(r.url());});
   await page.goto(origin+'/menu-test');
+  // One menu may contain separate language rows and all three translations
+  // in the same item. Run first so asset requests prove all models loaded.
+  const models=new Set();
+  page.on('request',r=>{
+    const name=new URL(r.url()).pathname.match(/\/lang\/(eng|msa|chi_sim)\.traineddata\.gz$/);
+    if(name)models.add(name[1]);
+  });
+  const mixed=await page.evaluate(async()=>{
+    const c=document.createElement('canvas');c.width=1200;c.height=700;const x=c.getContext('2d');
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#111';
+    x.font='42px "Noto Sans CJK SC", sans-serif';
+    [['鸡饭 Nasi Ayam Chicken Rice','RM 12.50'],['Teh Tarik','RM 3.50'],
+      ['红茶','RM 10.90'],['Mushroom Soup','RM 7.90'],['白饭 Rice','']].forEach(([name,price],i)=>{
+      x.font='42px "Noto Sans CJK SC", sans-serif';x.fillText(name,50,90+i*125);
+      x.font='36px Arial, sans-serif';if(price)x.fillText(price,880,90+i*125);
+    });
+    const b=await new Promise(r=>c.toBlob(r,'image/png'));
+    return JSON.parse(await window.mkReadMenu(new Uint8Array(await b.arrayBuffer()),'mixed'));
+  });
+  console.log('Three-language menu:',mixed.text);
+  assert.deepEqual([...models].sort(),['chi_sim','eng','msa']);
+  const mixedLines=mixed.text.replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu,'$1').split('\n').map(l=>l.trim());
+  assert.equal(mixedLines.length,5);
+  assert.match(mixedLines[0],/^鸡饭\s*Nasi Ayam Chicken Rice.*12\.50$/i);
+  assert.match(mixedLines[1],/^Teh Tarik.*3\.50$/i);
+  assert.match(mixedLines[2],/^红茶.*10\.90$/);
+  assert.match(mixedLines[3],/^Mushroom Soup.*7\.90$/i);
+  assert.match(mixedLines[4],/^白饭\s*Rice$/i);
   const result=await page.evaluate(async()=>{
     const c=document.createElement('canvas');c.width=960;c.height=540;const x=c.getContext('2d');
     x.fillStyle='white';x.fillRect(0,0,c.width,c.height);x.fillStyle='black';
