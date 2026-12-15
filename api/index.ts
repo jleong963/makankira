@@ -10,7 +10,7 @@
 import { buffer } from 'node:stream/consumers';
 import { timingSafeEqual } from 'node:crypto';
 import { isProduction } from './_lib/env.js';
-import { runPrivateBlobMigration } from './_lib/privateBlobMigration.js';
+import { retireApprovedOriginals } from './_lib/privateBlobMigration.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { Row } from '@libsql/client';
 import { withErrors, assertSameOrigin, bodyObject, requireString, sendJson, HttpError } from './_lib/http.js';
@@ -534,10 +534,9 @@ const routes: Route[] = [
     sendJson(res, 200, { ok: true });
   }),
 
-  // Time-limited, system-authenticated copy-only operation. No user-supplied
-  // targets or mode; each call copies at most one file and retains the original.
-  // The short deadline prevents a persistent migration endpoint.
-  route('POST', 'cron/private-blob-copy', async (req, res) => {
+  // Time-limited system operation: only two verified, approved migration
+  // ledger originals; no user-supplied file ID, URL, or mode.
+  route('POST', 'cron/private-blob-retire', async (req, res) => {
     const secret = process.env.CRON_SECRET;
     const auth = req.headers.authorization;
     const expected = secret ? Buffer.from('Bearer ' + secret) : null;
@@ -546,15 +545,13 @@ const routes: Route[] = [
       throw new HttpError(401, 'unauthorized', 'Invalid cron secret');
     }
     if (!isProduction() || Date.now() >= Date.parse('2026-12-16T16:00:00Z')) {
-      throw new HttpError(404, 'not_found', 'Private-copy window closed');
+      throw new HttpError(404, 'not_found', 'Retirement window closed');
     }
     try {
-      sendJson(res, 200, await runPrivateBlobMigration('--copy', undefined, 1, true));
+      sendJson(res, 200, await retireApprovedOriginals());
     } catch (error) {
-      if (error instanceof HttpError && error.status === 404) {
-        throw new HttpError(409, 'legacy_source_unavailable', 'Legacy source unavailable; original reference retained');
-      }
-      throw new HttpError(502, 'private_copy_failed', 'Verified private copy stopped; original retained');
+      if (error instanceof HttpError && error.code === 'retirement_pending') throw error;
+      throw new HttpError(409, 'retirement_stopped', 'Retirement precondition failed; inspect safely');
     }
   }),
 

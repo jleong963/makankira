@@ -96,3 +96,46 @@ test('unavailable legacy sources are preserved while accessible ones are copied 
     assert.ok(objects.has(good));
   } finally {db().close();rmSync(file,{force:true});}
 });
+
+test('approved retirement preflights both private copies and preserves unavailable refs',async()=>{
+  const {retireApprovedOriginals}=await import('./privateBlobMigration.js');
+  const file=await setupTestDb();
+  try {
+    const user=await upsertUser({provider:'google',providerUserId:'retirement-fixture'});
+    const objects=new Map<string,Buffer>();
+    const oldUrls=['https://legacy.public.blob.vercel-storage.com/a','https://legacy.public.blob.vercel-storage.com/b'];
+    for (let i=0;i<2;i++){
+      objects.set(oldUrls[i]!,Buffer.from('test'+i));
+      await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES (?,?,'duitnow_qr',?)",['file_recover'+i,String(user.id),oldUrls[i]!]);
+    }
+    await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES ('file_unavailable',?,'duitnow_qr','https://legacy.public.blob.vercel-storage.com/missing')",[String(user.id)]);
+    let removed=0;
+    const store={
+      async read(row:{[key:string]:unknown}){const data=objects.get(String(row.blob_url));if(!data)throw new HttpError(404,'not_found','Unavailable');return data;},
+      async copy(pathname:string,data:Buffer){const url='https://secure.private.blob.vercel-storage.com/'+pathname;objects.set(url,data);return {url,pathname,bytes:data};},
+      async retire(url:string,expectedHash?:string){assert.ok(oldUrls.includes(url));assert.ok(expectedHash);removed++;objects.delete(url);}
+    };
+    const scope={oldHost:'legacy.public.blob.vercel-storage.com',privateHost:'secure.private.blob.vercel-storage.com',count:2,totalBytes:10};
+    await assert.rejects(()=>retireApprovedOriginals(store,scope),/inventory differs/);
+    await runPrivateBlobMigration('--copy',store,2,true);
+    const row=await queryOne("SELECT blob_url FROM uploaded_files WHERE id='file_recover1'");
+    const privateUrl=String(row?.blob_url);
+    const original=objects.get(privateUrl)!;
+    objects.set(privateUrl,Buffer.from('altered'));
+    await assert.rejects(()=>retireApprovedOriginals(store,scope),/Private copy changed/);
+    assert.equal(removed,0);
+    objects.set(privateUrl,original);
+    await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES ('file_duplicate',?,'duitnow_qr',?)",[String(user.id),oldUrls[0]!]);
+    await assert.rejects(()=>retireApprovedOriginals(store,scope),/public reference still active/);
+    assert.equal(removed,0);
+    await execute("DELETE FROM uploaded_files WHERE id='file_duplicate'");
+    await assert.rejects(()=>retireApprovedOriginals(store,{...scope,totalBytes:11}),/byte total differs/);
+    assert.equal(removed,0);
+    assert.deepEqual(await retireApprovedOriginals(store,scope),{retired:1,remaining:1,verifiedCopies:2});
+    assert.deepEqual(await retireApprovedOriginals(store,scope),{retired:1,remaining:0,verifiedCopies:2});
+    assert.deepEqual(await retireApprovedOriginals(store,scope),{retired:0,remaining:0,verifiedCopies:2});
+    assert.equal(removed,2);
+    assert.ok(objects.has(privateUrl));
+    assert.equal((await queryOne("SELECT blob_url FROM uploaded_files WHERE id='file_unavailable'"))?.blob_url,'https://legacy.public.blob.vercel-storage.com/missing');
+  } finally {db().close();rmSync(file,{force:true});}
+});

@@ -12,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       private_blob_migration:
-        description: 'Manual private storage inventory or verified copy (never retires originals)'
+        description: 'Manual private storage inventory (read-only)'
         type: choice
         required: true
         default: inventory
-        options: [inventory, copy]
+        options: [inventory]
 
 permissions:
   contents: read
@@ -177,19 +177,18 @@ jobs:
           console.log('Verified active production order-reminders schedule (POST verified in the prebuilt configuration).');
           NODE
 
-  private-blob-migration:
+  private-blob-retirement:
     needs: deploy
-    # Explicit one-time continuation on the approved corrective release.
-    # Manual dispatch remains available for recovery; no retirement is possible.
+    # Explicit user approved only the two verified originals. No arbitrary
+    # inputs or manual retirement dispatch. Inventory remains read-only.
     if: >-
       ${{ always() && github.ref == 'refs/heads/master' &&
       ((github.event_name == 'workflow_dispatch' && needs.deploy.result == 'skipped') ||
        (github.event_name == 'push' && needs.deploy.result == 'success' &&
-        startsWith(github.event.head_commit.message, 'Copy accessible legacy files without dropping unavailable references'))) }}
+        startsWith(github.event.head_commit.message, 'Retire two verified public originals'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     env:
       APP_PROFILE: production
       RUN_PRODUCTION_SECURITY_SMOKE: 'YES'
@@ -197,9 +196,6 @@ jobs:
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      VERCEL_ORG_ID: team_0FnRpQeX2a7b2XmuuipEpY6L
-      VERCEL_PROJECT_ID: prj_F7LYl660kPQZR4mV7xzi76W3PjKG
-      MIGRATION_MODE: ${{ github.event_name == 'push' && 'copy' || inputs.private_blob_migration }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -213,31 +209,36 @@ jobs:
         run: node --import tsx scripts/security-production-smoke.ts
       - name: Inventory legacy references without exposing file metadata
         run: node --import tsx scripts/migrate-private-blobs.ts --inventory
-      - name: Copy and verify legacy files (retain originals)
-        if: env.MIGRATION_MODE == 'copy'
+      - name: Retire the two verified public originals
+        if: github.event_name == 'push'
         run: |
           node --input-type=module <<'NODE'
           const secret = process.env.CRON_SECRET;
           if (!secret) throw new Error('Cron authorization unavailable');
-          let total = 0;
-          // Only the deployed runtime has the production Blob OIDC identity.
-          // Invoke serial bounded transactions; a failed response stops safely.
-          for (let step = 0; step < 12; step++) {
-            const response = await fetch('https://makankira.vercel.app/api/cron/private-blob-copy', {
-              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(35000),
-              headers: { authorization: 'Bearer ' + secret },
+          let total=0;
+          for (let step=0;step<12;step++) {
+            const response = await fetch('https://makankira.vercel.app/api/cron/private-blob-retire', {
+              method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+              headers:{authorization:'Bearer '+secret},
             });
-            if (!response.ok) throw new Error('Private copy stopped with HTTP ' + response.status + '; originals retained');
-            const result = await response.json();
-            if (![result.copied,result.originalsRetained,result.remaining,result.unavailable].every(Number.isSafeInteger) ||
-                result.copied < 0 || result.copied > 1 || result.originalsRetained !== result.copied || result.remaining < 0 || result.unavailable < 0 || result.unavailable > result.remaining) {
-              throw new Error('Unexpected migration counters; stop for review');
+            const data=await response.json();
+            if (response.status===409 && data?.error?.code==='retirement_pending') {
+              console.log('Waiting for old public URL cache verification');
+              await new Promise(resolve=>setTimeout(resolve,10000));
+              continue;
             }
-            total += result.copied;
-            console.log(JSON.stringify(result));
-            if (result.remaining === 0) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total,unavailableReferences:0})); process.exit(0); }
-            if (result.copied === 0 && result.remaining === result.unavailable) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total,unavailableReferences:result.unavailable})); process.exit(0); }
-            if (result.copied !== 1) throw new Error('No copy progress');
+            if(!response.ok) throw new Error('Retirement stopped with HTTP '+response.status);
+            if(![data.retired,data.remaining,data.verifiedCopies].every(Number.isSafeInteger) ||
+               data.verifiedCopies!==2 || data.retired<0 || data.retired>1 || data.remaining<0 || data.remaining>2) {
+              throw new Error('Unexpected retirement counters; stop for review');
+            }
+            total+=data.retired;
+            console.log(JSON.stringify(data));
+            if(data.remaining===0){console.log(JSON.stringify({newlyRetired:total,verifiedPrivateCopies:2,remainingPublicOriginals:0}));process.exit(0);}
+            if(data.retired!==1)throw new Error('No retirement progress');
           }
-          throw new Error('Copy limit reached; originals retained; review inventory before retry');
+          throw new Error('Retirement verification pending; inspect before retry');
           NODE
+      - name: Verify final migration inventory
+        if: github.event_name == 'push'
+        run: node --import tsx scripts/migrate-private-blobs.ts --inventory

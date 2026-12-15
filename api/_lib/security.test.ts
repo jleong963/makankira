@@ -42,7 +42,7 @@ const call=async(method:string,path:string,token?:string,body:unknown={},extra:R
 const routes=[...fs.readFileSync(new URL('../index.ts',import.meta.url),'utf8').matchAll(/route\('([A-Z]+)', '([^']+)'/g)].map(x=>({method:x[1]!,pattern:x[2]!}));
 const params:Record<string,string>={mealId:String(meal.id),id:'nonexistent_test_fixture',itemId:String(item.id),orderId:String(order.order.id),resultId:String(result.id),token:'invalid_invite_fixture'};
 const concrete=(p:string)=>p.replace(/:(\w+)/g,(_,k)=>params[k]!);
-const publicPaths=new Set(['config','auth/login','auth/logout','auth/me','cron/reminders','cron/private-blob-copy']);
+const publicPaths=new Set(['config','auth/login','auth/logout','auth/me','cron/reminders','cron/private-blob-retire']);
 const protectedRoutes=routes.filter(r=>!publicPaths.has(r.pattern));
 const memberPaths=new Set(['meals/:mealId/member-view','meals/:mealId/my-payment','meals/:mealId/my-order','meals/:mealId/membership']);
 const organizers=protectedRoutes.filter(r=>r.pattern.startsWith('meals/:mealId')&&!memberPaths.has(r.pattern));
@@ -65,9 +65,9 @@ try{
  assert.deepEqual((await call('GET','auth/me')).body,{user:null});
  assert.equal((await call('POST','auth/login',undefined,{provider:'google',credential:'not-a-jwt'})).status,401);
  assert.equal((await call('POST','cron/reminders')).status,401);
- assert.equal((await call('POST','cron/private-blob-copy')).status,401);
- assert.equal((await call('POST','cron/private-blob-copy',ownerToken)).status,401);
- assert.equal((await call('POST','cron/private-blob-copy',undefined,{}, {authorization:'Bearer invalid'})).status,401);
+ assert.equal((await call('POST','cron/private-blob-retire')).status,401);
+ assert.equal((await call('POST','cron/private-blob-retire',ownerToken)).status,401);
+ assert.equal((await call('POST','cron/private-blob-retire',undefined,{}, {authorization:'Bearer invalid'})).status,401);
  assert.equal((await call('POST','cron/reminders',undefined,{}, {authorization:'Bearer invalid'})).status,401);
  const forged=await new SignJWT({uid:String(owner.id)}).setProtectedHeader({alg:'HS256'}).setIssuedAt().setExpirationTime('1h').sign(new TextEncoder().encode('wrong-test-secret'));
  const expired=await new SignJWT({uid:String(owner.id)}).setProtectedHeader({alg:'HS256'}).setIssuedAt(1).setExpirationTime(2).sign(new TextEncoder().encode(process.env.SESSION_SECRET!));
