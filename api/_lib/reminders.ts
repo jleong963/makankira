@@ -9,6 +9,7 @@ import type { Row } from '@libsql/client';
 import { query, execute } from './db.js';
 import { reminderText } from './i18n.js';
 import { sendEmail, emailConfigured } from './email.js';
+import { validPushEndpoint, validPushKeys } from './push.js';
 import * as webpush from 'web-push';
 
 /**
@@ -85,6 +86,10 @@ async function sendPush(userId: string, title: string, body: string): Promise<Pu
   let sent = 0;
   let failed = 0;
   for (const s of subs) {
+    if (!validPushEndpoint(String(s.endpoint)) || !validPushKeys(String(s.p256dh), String(s.auth))) {
+      failed++;
+      continue;
+    }
     try {
       await webpush.sendNotification(
         { endpoint: String(s.endpoint), keys: { p256dh: String(s.p256dh), auth: String(s.auth) } },
@@ -93,7 +98,7 @@ async function sendPush(userId: string, title: string, body: string): Promise<Pu
       sent++;
     } catch (e) {
       failed++;
-      console.error('push send failed:', e);
+      console.error('push send failed', { status: (e as { statusCode?: number }).statusCode ?? null });
     }
   }
   return { subscriptions: subs.length, sent, failed };

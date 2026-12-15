@@ -295,6 +295,6 @@ export async function deleteMeal(userId: string, mealId: string): Promise<void> 
   // surviving method (the account default, or another session prefilled from it)
   // still references it. Best-effort; never blocks the delete.
   for (const r of qrRows) {
-    await cleanupQrFile(String(r.fid));
+    await cleanupQrFile(String(r.fid), userId);
   }
 }

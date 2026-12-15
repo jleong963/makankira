@@ -3,6 +3,7 @@
  * consumes (README Section 9). Money stays as integer-cents fields.
  */
 
+import { contentUrl } from './files.js';
 import type { Row } from '@libsql/client';
 
 const str = (v: unknown): string | null => (v == null ? null : String(v));
@@ -197,8 +198,7 @@ export function toUploadedFile(row: Row): Record<string, unknown> {
     ownerUserId: row.owner_user_id,
     mealSessionId: str(row.meal_session_id),
     fileKind: row.file_kind,
-    blobUrl: row.blob_url,
-    blobPathname: str(row.blob_pathname),
+    blobUrl: contentUrl(String(row.id)),
     contentType: str(row.content_type),
     sizeBytes: num(row.size_bytes),
     originalFilename: str(row.original_filename),

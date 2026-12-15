@@ -1,7 +1,7 @@
 /**
  * paymentRequests.ts — per-participant payment messages (README Section 6,
  * Screen 9). Localized labels (en/zh/ms); a free wa.me click-to-chat link with
- * the message pre-filled; the DuitNow QR included as a Blob URL link (the
+ * the message pre-filled; the DuitNow QR included as a signed-in meal deep link (the
  * click-to-chat link carries text only, not attachments).
  */
 
@@ -9,6 +9,7 @@ import type { Row } from '@libsql/client';
 import { query, queryOne } from './db.js';
 import { HttpError } from './http.js';
 import { formatRM } from './money.js';
+import { contentUrl } from './files.js';
 import { paymentLabels, type PaymentLabels } from './i18n.js';
 
 export interface PaymentRequest {
@@ -24,6 +25,7 @@ export interface PaymentRequest {
 
 interface Context {
   mealTitle: string;
+  mealId: string;
   methods: Row[];
 }
 
@@ -32,14 +34,16 @@ async function loadContext(mealId: string): Promise<Context> {
   if (!meal) throw new HttpError(404, 'not_found', 'Meal session not found');
   const methods = await query(
     `SELECT pm.method_type, pm.account_name, pm.bank_name, pm.account_number, pm.duitnow_id,
-            pm.instructions, uf.blob_url
+            pm.instructions, uf.id AS qr_file_id
        FROM payment_methods pm
-       LEFT JOIN uploaded_files uf ON pm.qr_image_file_id = uf.id
+       JOIN meal_sessions ms ON ms.id = pm.meal_session_id
+       LEFT JOIN uploaded_files uf ON pm.qr_image_file_id = uf.id AND uf.owner_user_id = ms.owner_user_id
+         AND uf.file_kind = 'duitnow_qr' AND (uf.meal_session_id IS NULL OR uf.meal_session_id = ms.id)
       WHERE pm.meal_session_id = ?
       ORDER BY pm.sort_order`,
     [mealId],
   );
-  return { mealTitle: String(meal.title), methods };
+  return { mealTitle: String(meal.title), mealId, methods };
 }
 
 function methodLines(methods: Row[]): string[] {
@@ -67,8 +71,8 @@ function methodLines(methods: Row[]): string[] {
 }
 
 function qrImageUrl(methods: Row[]): string | null {
-  const qr = methods.find((m) => String(m.method_type) === 'duitnow_qr' && m.blob_url);
-  return qr ? String(qr.blob_url) : null;
+  const qr = methods.find((m) => String(m.method_type) === 'duitnow_qr' && m.qr_file_id);
+  return qr ? contentUrl(String(qr.qr_file_id)) : null;
 }
 
 async function itemLines(orderId: string | null): Promise<string[]> {
@@ -86,14 +90,14 @@ async function itemLines(orderId: string | null): Promise<string[]> {
   );
 }
 
-function buildMessage(L: PaymentLabels, mealTitle: string, r: Row, lines: string[], methods: Row[]): string {
+function buildMessage(L: PaymentLabels, ctx: Context, r: Row, lines: string[], methods: Row[]): string {
   const total = Number(r.total_due_cents);
   const share = Number(r.farewell_sponsored_share_cents);
   const taxService = Number(r.tax_cents) + Number(r.service_charge_cents);
   const discount = Number(r.discount_cents);
   const claim = Number(r.company_claim_cents);
 
-  const out: string[] = [L.greeting(String(r.participant_name), mealTitle, formatRM(total)), '', L.items, ...lines];
+  const out: string[] = [L.greeting(String(r.participant_name), ctx.mealTitle, formatRM(total)), '', L.items, ...lines];
   if (share > 0) out.push(`- ${L.farewellShare}: ${formatRM(share)}`);
   if (taxService > 0) out.push(`- ${L.taxService}: ${formatRM(taxService)}`);
   if (discount > 0) out.push(`- ${L.discount}: -${formatRM(discount)}`);
@@ -101,14 +105,14 @@ function buildMessage(L: PaymentLabels, mealTitle: string, r: Row, lines: string
 
   out.push('', L.transferTo, ...methodLines(methods));
   const qr = qrImageUrl(methods);
-  if (qr) out.push(`${L.scanQr} ${qr}`);
+  if (qr) out.push(`${L.scanQr} ${(process.env.APP_PUBLIC_URL || "https://makankira.vercel.app").replace(/\/$/, "")}/#/joined/${encodeURIComponent(ctx.mealId)}`);
   out.push('', `${L.reference}: ${String(r.payment_reference ?? '')}`);
   return out.join('\n');
 }
 
 async function toRequest(L: PaymentLabels, ctx: Context, r: Row): Promise<PaymentRequest> {
   const lines = await itemLines(r.participant_order_id != null ? String(r.participant_order_id) : null);
-  const message = buildMessage(L, ctx.mealTitle, r, lines, ctx.methods);
+  const message = buildMessage(L, ctx, r, lines, ctx.methods);
   const mobile = r.mobile_number ? String(r.mobile_number) : null;
   return {
     resultId: String(r.id),

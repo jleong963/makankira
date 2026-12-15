@@ -62,6 +62,7 @@ async function request(method: string, path: string, userId: string | null, body
   const cookies = userId ? {mk_session: await createSessionToken(userId)} : {};
   const req = { method, query: {__path: path}, headers: {}, cookies, body } as unknown as VercelRequest;
   const res = {
+    setHeader() { return this; },
     status(value: number) { code = value; return this; },
     json(value: unknown) { data = value; return this; },
   } as unknown as VercelResponse;

@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { setupTestDb } from './testdb.js';
+import { db, queryOne, execute } from './db.js';
+import { upsertUser } from './auth.js';
+import { runPrivateBlobMigration } from '../../scripts/migrate-private-blobs.js';
+
+test('verified private migration preserves file IDs and defers old-object retirement', async () => {
+  const file = await setupTestDb();
+  try {
+    const user = await upsertUser({provider:'google',providerUserId:'migration-fixture'});
+    const old = 'https://fixture.public.blob.vercel-storage.com/old.png';
+    const objects = new Map<string, Buffer>([[old,Buffer.from('synthetic bytes')]]);
+    await execute("INSERT INTO uploaded_files (id,owner_user_id,file_kind,blob_url) VALUES ('file_test',?,'duitnow_qr',?)",[String(user.id),old]);
+    let copies=0, retired=0;
+    const storage = {
+      async read(row: { [key:string]: unknown }) { const data=objects.get(String(row.blob_url)); if (!data) throw new Error('missing'); return data; },
+      async copy(pathname:string,data:Buffer) {
+        copies++;
+        const url='https://fixture.private.blob.vercel-storage.com/'+pathname;
+        objects.set(url,data);
+        return {url,pathname,bytes:data};
+      },
+      async retire(url:string) { retired++; objects.delete(url); },
+    };
+    await runPrivateBlobMigration('--inventory',storage);
+    assert.equal(copies,0); assert.equal(retired,0);
+    await assert.rejects(() => runPrivateBlobMigration('--retire',storage),/Public references/);
+    await assert.rejects(() => runPrivateBlobMigration('--copy',{...storage,async copy(pathname,data) {
+      const result=await storage.copy(pathname,data);
+      return {...result,bytes:Buffer.from('corrupt')};
+    }}),/verification failed/);
+    assert.equal((await queryOne("SELECT blob_url FROM uploaded_files WHERE id='file_test'"))?.blob_url,old);
+    await runPrivateBlobMigration('--copy',storage);
+    const row=await queryOne("SELECT * FROM uploaded_files WHERE id='file_test'");
+    assert.ok(String(row?.blob_url).includes('.private.blob.'));
+    assert.ok(objects.has(old));
+    const copiesBefore=copies;
+    await runPrivateBlobMigration('--copy',storage);
+    assert.equal(copies,copiesBefore);
+    const newUrl=String(row?.blob_url);
+    const data=objects.get(newUrl)!;
+    objects.set(newUrl,Buffer.from('changed'));
+    await assert.rejects(() => runPrivateBlobMigration('--retire',storage),/Private copy changed/);
+    assert.equal(retired,0);
+    objects.set(newUrl,data);
+    await runPrivateBlobMigration('--retire',storage);
+    assert.equal(retired,1); assert.ok(!objects.has(old)); assert.ok(objects.has(newUrl));
+    await runPrivateBlobMigration('--retire',storage);
+    assert.equal(retired,1);
+  } finally { db().close(); rmSync(file,{force:true}); }
+});

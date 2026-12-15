@@ -92,7 +92,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
       String result;
       if (attached != null) {
         // Only images already attached to this owned meal; OCR stays local.
-        final response = await http.get(Uri.parse(attached.url));
+        final response = await http.get(Uri.base.resolve(attached.url));
         if (response.statusCode != 200)
           throw StateError('Photo is unavailable');
         result = await readMenuImage(response.bodyBytes, _ocrLanguage);
