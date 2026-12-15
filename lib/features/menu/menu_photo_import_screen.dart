@@ -208,6 +208,7 @@ class _MenuPhotoImportScreenState extends ConsumerState<MenuPhotoImportScreen> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: ['en', 'ms', 'zh'].contains(_ocrLanguage)
                     ? _ocrLanguage
                     : 'en',
