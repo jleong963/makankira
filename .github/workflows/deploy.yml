@@ -185,7 +185,7 @@ jobs:
       ${{ always() && github.ref == 'refs/heads/master' &&
       ((github.event_name == 'workflow_dispatch' && needs.deploy.result == 'skipped') ||
        (github.event_name == 'push' && needs.deploy.result == 'success' &&
-        startsWith(github.event.head_commit.message, 'Fix production session profile and migrate private files'))) }}
+        startsWith(github.event.head_commit.message, 'Complete private blob copy with runtime OIDC'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -196,6 +196,7 @@ jobs:
       TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
       TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
       VERCEL_ORG_ID: team_0FnRpQeX2a7b2XmuuipEpY6L
       VERCEL_PROJECT_ID: prj_F7LYl660kPQZR4mV7xzi76W3PjKG
       MIGRATION_MODE: ${{ github.event_name == 'push' && 'copy' || inputs.private_blob_migration }}
@@ -212,32 +213,30 @@ jobs:
         run: node --import tsx scripts/security-production-smoke.ts
       - name: Inventory legacy references without exposing file metadata
         run: node --import tsx scripts/migrate-private-blobs.ts --inventory
-      - name: Install Vercel CLI
-        if: env.MIGRATION_MODE == 'copy'
-        run: npm i -g vercel@69.1.0
-      - name: Authenticate Vercel CLI with GitHub OIDC
-        if: env.MIGRATION_MODE == 'copy'
-        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a
-        with:
-          team: ${{ env.VERCEL_ORG_ID }}
       - name: Copy and verify legacy files (retain originals)
         if: env.MIGRATION_MODE == 'copy'
         run: |
-          set -euo pipefail
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/makan-private-migration.env"' EXIT
-          vercel pull --yes --environment=production
-          vercel env pull "$RUNNER_TEMP/makan-private-migration.env" --environment=production --yes
           node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
-          import { spawnSync } from 'node:child_process';
-          import { parse } from 'dotenv';
-          const pulled = parse(readFileSync(process.env.RUNNER_TEMP + '/makan-private-migration.env'));
-          const storeId = pulled.PRIVATE_BLOB_STORE_ID;
-          const token = pulled.VERCEL_OIDC_TOKEN;
-          if (!storeId || !token) throw new Error('Production Blob OIDC unavailable; no originals changed');
-          const result = spawnSync(process.execPath, ['--import','tsx','scripts/migrate-private-blobs.ts','--copy'], {
-            env: {...process.env, PRIVATE_BLOB_STORE_ID:storeId, VERCEL_OIDC_TOKEN:token}, stdio:'inherit'
-          });
-          if (result.status !== 0) process.exit(1);
+          const secret = process.env.CRON_SECRET;
+          if (!secret) throw new Error('Cron authorization unavailable');
+          let total = 0;
+          // Only the deployed runtime has the production Blob OIDC identity.
+          // Invoke serial bounded transactions; a failed response stops safely.
+          for (let step = 0; step < 12; step++) {
+            const response = await fetch('https://makankira.vercel.app/api/cron/private-blob-copy', {
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(35000),
+              headers: { authorization: 'Bearer ' + secret },
+            });
+            if (!response.ok) throw new Error('Private copy stopped with HTTP ' + response.status + '; originals retained');
+            const result = await response.json();
+            if (![result.copied,result.originalsRetained,result.remaining].every(Number.isSafeInteger) ||
+                result.copied < 0 || result.copied > 1 || result.originalsRetained !== result.copied || result.remaining < 0) {
+              throw new Error('Unexpected migration counters; stop for review');
+            }
+            total += result.copied;
+            console.log(JSON.stringify(result));
+            if (result.remaining === 0) { console.log(JSON.stringify({verifiedCopies:total,originalsRetained:total})); process.exit(0); }
+            if (result.copied !== 1) throw new Error('No copy progress');
+          }
+          throw new Error('Copy limit reached; originals retained; review inventory before retry');
           NODE
